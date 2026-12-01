@@ -26,6 +26,7 @@ export type Database = {
           table_name: string | null
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           action_performed: string
           created_at?: string
@@ -62,6 +63,7 @@ export type Database = {
           min_amount: number | null
           processing_days: number | null
         }
+        ComputedFields: never
         Insert: {
           active?: boolean | null
           bank_name?: string | null
@@ -97,6 +99,7 @@ export type Database = {
           source: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           changed_by?: string | null
           consent_type: string
@@ -137,6 +140,7 @@ export type Database = {
           summary: string | null
           total_outstanding_zmw: number | null
         }
+        ComputedFields: never
         Insert: {
           adverse_count?: number | null
           checked_by: string
@@ -181,6 +185,7 @@ export type Database = {
           nonce: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           function_name: string
@@ -209,6 +214,7 @@ export type Database = {
           updated_at: string | null
           user_id: string | null
         }
+        ComputedFields: never
         Insert: {
           created_at?: string | null
           employee_number?: string | null
@@ -270,6 +276,7 @@ export type Database = {
           verification_notes: string | null
           verification_passed: boolean | null
         }
+        ComputedFields: never
         Insert: {
           admin_notes?: string | null
           consent_accepted?: boolean | null
@@ -353,6 +360,7 @@ export type Database = {
           user_id: string
           zmw_client_id: string
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           id?: string
@@ -388,6 +396,7 @@ export type Database = {
           title: string | null
           user_id: string | null
         }
+        ComputedFields: never
         Insert: {
           application_id?: string | null
           created_at?: string | null
@@ -426,6 +435,7 @@ export type Database = {
           status: string
           updated_at: string
         }
+        ComputedFields: never
         Insert: {
           amount_zmw?: number
           created_at?: string
@@ -471,6 +481,7 @@ export type Database = {
           user_agent: string | null
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           agreement_text: string
           agreement_version: string
@@ -532,6 +543,7 @@ export type Database = {
           status: string
           updated_at: string
         }
+        ComputedFields: never
         Insert: {
           api_endpoint?: string | null
           config?: Json | null
@@ -565,6 +577,7 @@ export type Database = {
           status: string
           updated_at: string
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           created_by?: string | null
@@ -617,6 +630,7 @@ export type Database = {
           user_id: string
           years_of_service: number | null
         }
+        ComputedFields: never
         Insert: {
           account_status?: string
           consent_accepted?: boolean
@@ -684,17 +698,18 @@ export type Database = {
           last_error: string | null
           last_synced_at: string | null
           last_synced_by: string | null
-          row_counts: Json
+          row_counts: NonNullable<Json>
           spreadsheet_id: string | null
           updated_at: string
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           id: string
           last_error?: string | null
           last_synced_at?: string | null
           last_synced_by?: string | null
-          row_counts?: Json
+          row_counts?: NonNullable<Json>
           spreadsheet_id?: string | null
           updated_at?: string
         }
@@ -704,7 +719,7 @@ export type Database = {
           last_error?: string | null
           last_synced_at?: string | null
           last_synced_by?: string | null
-          row_counts?: Json
+          row_counts?: NonNullable<Json>
           spreadsheet_id?: string | null
           updated_at?: string
         }
@@ -720,6 +735,7 @@ export type Database = {
           notifications_deleted: number
           ran_at: string
         }
+        ComputedFields: never
         Insert: {
           consent_history_archived?: number
           edge_logs_deleted?: number
@@ -755,6 +771,7 @@ export type Database = {
           updated_at: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           application_id: string
           created_at?: string
@@ -805,6 +822,7 @@ export type Database = {
           user_id: string
           zmw_client_id: string
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           debt_zmw: number
@@ -835,6 +853,7 @@ export type Database = {
           role: Database["public"]["Enums"]["app_role"]
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           id?: string
           role: Database["public"]["Enums"]["app_role"]
@@ -859,7 +878,7 @@ export type Database = {
           max_limit: number
         }[]
       }
-      check_connection: { Args: never; Returns: Json }
+      check_connection: { Args: Record<PropertyKey, never>; Returns: Json }
       has_role: {
         Args: {
           _role: Database["public"]["Enums"]["app_role"]
@@ -880,7 +899,7 @@ export type Database = {
         Returns: undefined
       }
       run_data_retention_purge: {
-        Args: never
+        Args: Record<PropertyKey, never>
         Returns: {
           consent_history_archived: number
           edge_logs_deleted: number
