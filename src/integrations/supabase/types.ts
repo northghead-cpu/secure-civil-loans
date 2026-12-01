@@ -202,6 +202,142 @@ export type Database = {
         }
         Relationships: []
       }
+      incident_ingestion_events: {
+        Row: {
+          created_at: string
+          event_type: string
+          external_event_id: string
+          id: string
+          incident_id: string | null
+          source: string
+        }
+        ComputedFields: never
+        Insert: {
+          created_at?: string
+          event_type: string
+          external_event_id: string
+          id?: string
+          incident_id?: string | null
+          source: string
+        }
+        Update: {
+          created_at?: string
+          event_type?: string
+          external_event_id?: string
+          id?: string
+          incident_id?: string | null
+          source?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "incident_ingestion_events_incident_id_fkey"
+            columns: ["incident_id"]
+            isOneToOne: false
+            referencedRelation: "incidents"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      incident_source_syncs: {
+        Row: {
+          last_attempt_at: string | null
+          last_error_code: string | null
+          last_imported: number
+          last_success_at: string | null
+          source: string
+        }
+        ComputedFields: never
+        Insert: {
+          last_attempt_at?: string | null
+          last_error_code?: string | null
+          last_imported?: number
+          last_success_at?: string | null
+          source: string
+        }
+        Update: {
+          last_attempt_at?: string | null
+          last_error_code?: string | null
+          last_imported?: number
+          last_success_at?: string | null
+          source?: string
+        }
+        Relationships: []
+      }
+      incidents: {
+        Row: {
+          acknowledged_at: string | null
+          acknowledged_by: string | null
+          audit_log_id: string | null
+          correlation_id: string | null
+          created_at: string
+          external_url: string | null
+          id: string
+          investigating_at: string | null
+          investigating_by: string | null
+          occurred_at: string
+          operation: string
+          resolution_code: string | null
+          resolved_at: string | null
+          resolved_by: string | null
+          severity: string
+          source: string
+          status: string
+          summary: string
+          updated_at: string
+        }
+        ComputedFields: never
+        Insert: {
+          acknowledged_at?: string | null
+          acknowledged_by?: string | null
+          audit_log_id?: string | null
+          correlation_id?: string | null
+          created_at?: string
+          external_url?: string | null
+          id?: string
+          investigating_at?: string | null
+          investigating_by?: string | null
+          occurred_at?: string
+          operation: string
+          resolution_code?: string | null
+          resolved_at?: string | null
+          resolved_by?: string | null
+          severity: string
+          source?: string
+          status?: string
+          summary: string
+          updated_at?: string
+        }
+        Update: {
+          acknowledged_at?: string | null
+          acknowledged_by?: string | null
+          audit_log_id?: string | null
+          correlation_id?: string | null
+          created_at?: string
+          external_url?: string | null
+          id?: string
+          investigating_at?: string | null
+          investigating_by?: string | null
+          occurred_at?: string
+          operation?: string
+          resolution_code?: string | null
+          resolved_at?: string | null
+          resolved_by?: string | null
+          severity?: string
+          source?: string
+          status?: string
+          summary?: string
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "incidents_audit_log_id_fkey"
+            columns: ["audit_log_id"]
+            isOneToOne: false
+            referencedRelation: "audit_logs"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       kyc: {
         Row: {
           created_at: string | null
@@ -897,6 +1033,20 @@ export type Database = {
           _user_id: string
         }
         Returns: undefined
+      }
+      record_external_incident: {
+        Args: {
+          p_correlation_id?: string
+          p_event_type: string
+          p_external_event_id: string
+          p_external_url?: string
+          p_occurred_at?: string
+          p_operation: string
+          p_severity: string
+          p_source: string
+          p_summary: string
+        }
+        Returns: string
       }
       run_data_retention_purge: {
         Args: Record<PropertyKey, never>
