@@ -201,6 +201,9 @@ begin
     and (g.status<>'active' or g.expires_at<=clock_timestamp()) then
     raise exception 'Grant not active' using errcode='42501';
   end if;
+  if p_event_type='grant_revoked' and g.status<>'active' then
+    raise exception 'Grant not active' using errcode='42501';
+  end if;
   -- Completion may be recorded after the short grant expires: the package was
   -- revalidated immediately before streaming, and the event is server-only.
   if p_event_type='grant_consumed' and g.status<>'active' then
