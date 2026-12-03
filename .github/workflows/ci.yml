@@ -22,6 +22,8 @@ jobs:
       - run: bun install --frozen-lockfile
       - name: Migration filename and recorded-ledger regressions
         run: node --test scripts/migration-history.test.mjs
+      - name: Marketplace database foundation schema checks
+        run: bun run test:database-foundation
       - run: bun run vitest run
       - name: Payslip scanner identity and verdict restrictions
         run: node --test supabase/functions/payslip-forensics-worker/policy.test.mjs
