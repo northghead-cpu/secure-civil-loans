@@ -144,7 +144,7 @@ test("Changed document bytes and invalid source ownership fail closed before gra
   assert.equal((await handler(signedRequest(body)).then(async r=>({status:r.status,body:await r.json()}))).status,409);
   assert.equal(issued,0);
   const wrongOwner=docs.map((d,i)=>({...d,path:i===0?"99999999-9999-4999-8999-999999999999/other.pdf":d.path}));
-  const second=fixture({context:async()=>({source_fingerprint:sourceFingerprint,documents:wrongOwner})});
+  const second=fixture({context:async()=>({source_fingerprint:sourceFingerprint,documents:wrongOwner}),read:async()=>bytes});
   assert.equal((await second.handler(signedRequest(body))).status,409);
 });
 
