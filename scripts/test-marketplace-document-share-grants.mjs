@@ -118,6 +118,28 @@ try {
     }
   }
 
+  // Keep the source-of-truth boundary deterministic in this isolated test.
+  await db.exec(`
+    create or replace function private.marketplace_kyc_release_context(
+      p_handoff_id uuid,p_lender_name text,p_nonce uuid default null
+    ) returns jsonb language sql security definer set search_path='' as $$
+      select jsonb_build_object(
+        'source_fingerprint','${fingerprint}',
+        'documents',(
+          select jsonb_agg(jsonb_build_object(
+            'id',o.id,'version',o.version,'path',d.storage_path,
+            'type',d.document_type,'period',d.pay_period,
+            'size',(o.metadata->>'size')::bigint
+          ) order by d.document_type,d.pay_period,d.id)
+          from public.kyc_documents d
+          join storage.objects o on o.bucket_id='kyc-documents' and o.name=d.storage_path
+          where d.user_id=(select user_id from public.application_handoffs where id=p_handoff_id)
+            and d.validation_status='VALID'
+        )
+      )
+    $$;
+  `);
+
   const items = docs.map(([documentId,type,period],i)=>({
     document_id:documentId,
     storage_object_id:objects[i],
