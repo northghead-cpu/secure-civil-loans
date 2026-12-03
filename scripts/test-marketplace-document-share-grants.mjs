@@ -98,7 +98,24 @@ try {
     "supabase/migrations/20261203122000_marketplace_document_share_grants.sql",
   ]) {
     const fs = await import("node:fs/promises");
-    await db.exec(await fs.readFile(new URL("../" + path, import.meta.url), "utf8"));
+    const sql = await fs.readFile(new URL("../" + path, import.meta.url), "utf8");
+    try {
+      await db.exec(sql);
+    } catch (error) {
+      const position = Number(error?.position);
+      console.error("MIGRATION_SQL_ERROR", {
+        path,
+        message: error?.message,
+        code: error?.code,
+        position: error?.position,
+        detail: error?.detail,
+        hint: error?.hint,
+        nearby: Number.isFinite(position) && position > 0
+          ? sql.slice(Math.max(0, position - 160), position + 160)
+          : undefined,
+      });
+      throw error;
+    }
   }
 
   const items = docs.map(([documentId,type,period],i)=>({
