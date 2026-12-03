@@ -13,7 +13,10 @@
     "test:watch": "vitest",
     "test:db-ui": "node scripts/test-ui-database.mjs",
     "test:storage-security": "node scripts/test-marketplace-storage.mjs",
-    "test:security": "node scripts/test-assessment-remediation.mjs"
+    "test:security": "node scripts/test-assessment-remediation.mjs",
+    "test:database-foundation": "node scripts/test-marketplace-database-foundation.mjs",
+    "test:document-share-grants": "node scripts/test-marketplace-document-share-grants.mjs",
+    "test:kyc-release-source": "node scripts/test-kyc-release-source.mjs"
   },
   "dependencies": {
     "@21st-sdk/agent": "^0.0.16",
