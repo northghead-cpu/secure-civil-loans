@@ -141,12 +141,12 @@ try {
   )).rows[0].id;
   await db.query(`
     select public.record_marketplace_document_share_event(
-      $1,'document_downloaded','portal','handshake_staff','synthetic-staff',$2,$3,'{"result":"allowed"}'
+      $1,'document_downloaded','portal','handshake_staff','aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',$2,$3,'{"result":"allowed"}'
     )
   `,[portal.grant_id,requestPortal,item]);
   await db.query(`
     select public.record_marketplace_document_share_event(
-      $1,'grant_consumed','portal','handshake_staff','synthetic-staff',$2,null,'{"result":"complete"}'
+      $1,'grant_consumed','portal','handshake_staff','aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',$2,null,'{"result":"complete"}'
     )
   `,[portal.grant_id,requestPortal]);
   await rejects("consumed portal grant cannot be reused",()=>
@@ -155,7 +155,7 @@ try {
   const revoked = await issue("api","77777777-7777-4777-8777-777777777777");
   await db.query(`
     select public.record_marketplace_document_share_event(
-      $1,'grant_revoked','api','marketplace_service','synthetic-operator',$2,null,'{"reason_code":"consent_withdrawn"}'
+      $1,'grant_revoked','api','marketplace_service','bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb',$2,null,'{"reason_code":"consent_withdrawn"}'
     )
   `,[revoked.grant_id,"77777777-7777-4777-8777-777777777777"]);
   await rejects("revoked API grant cannot be revalidated",()=>
