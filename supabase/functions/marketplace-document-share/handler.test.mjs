@@ -19,9 +19,9 @@ const docs = [
   ["55555555-5555-4555-8555-555555555556", "PAYSLIP", "2026-10-01"],
 ].map(([document_id,type,period],i)=>({
   document_id,
-  id: \`66666666-6666-4666-8666-66666666666\${i+1}\`,
+  id: `66666666-6666-4666-8666-66666666666${i+1}`,
   version: "object-v1",
-  path: \`\${owner}/document-\${i+1}.pdf\`,
+  path: `${owner}/document-${i+1}.pdf`,
   type,
   period,
   size: bytes.length,
@@ -30,9 +30,9 @@ const sourceFingerprint = "a".repeat(64);
 const tenantMap = { "Test lender": "test-lender" };
 const fixedNow = Date.parse("2026-12-03T10:00:00Z");
 
-const requestText = (time, raw) => \`v1.kyc-share.\${time}.\${raw}\`;
+const requestText = (time, raw) => `v1.kyc-share.${time}.${raw}`;
 const responseText = (body, payload) =>
-  \`v1.kyc-share-response.\${body.request_id}.\${body.operation}.\${sha(new TextEncoder().encode(payload))}\`;
+  `v1.kyc-share-response.${body.request_id}.${body.operation}.${sha(new TextEncoder().encode(payload))}`;
 
 function signedRequest(body, options={}) {
   const raw = JSON.stringify(body);
