@@ -83,7 +83,7 @@ begin
     authorized_at,source_fingerprint,status,created_at,expires_at
   ) values (
     p_handoff_id,p_lender_name,p_access_channel,p_request_id,h.authorization_version,
-    h.authorized_at,p_source_fingerprint,'active',issued_at,issued_at+interval '5 minutes'
+    h.authorized_at,p_source_fingerprint,'active',issued_at,issued_at+interval '10 minutes'
   ) returning id into grant_id;
 
   insert into private.marketplace_document_share_items(
@@ -103,7 +103,7 @@ begin
     jsonb_build_object('source_fingerprint',p_source_fingerprint,'document_count',6)
   );
   return jsonb_build_object('grant_id',grant_id,'access_channel',p_access_channel,
-    'issued_at',issued_at,'expires_at',issued_at+interval '5 minutes',
+    'issued_at',issued_at,'expires_at',issued_at+interval '10 minutes',
     'source_fingerprint',p_source_fingerprint);
 end
 $$;
@@ -197,8 +197,13 @@ begin
   if p_item_id is not null and not exists (
     select 1 from private.marketplace_document_share_items where id=p_item_id and grant_id=g.id
   ) then raise exception 'Item not in grant' using errcode='42501'; end if;
-  if p_event_type in ('document_viewed','document_downloaded','grant_consumed')
+  if p_event_type in ('document_viewed','document_downloaded')
     and (g.status<>'active' or g.expires_at<=clock_timestamp()) then
+    raise exception 'Grant not active' using errcode='42501';
+  end if;
+  -- Completion may be recorded after the short grant expires: the package was
+  -- revalidated immediately before streaming, and the event is server-only.
+  if p_event_type='grant_consumed' and g.status<>'active' then
     raise exception 'Grant not active' using errcode='42501';
   end if;
   if p_event_type='grant_revoked' then
