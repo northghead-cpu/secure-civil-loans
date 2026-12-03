@@ -6,9 +6,9 @@ import {
   bounded,
 } from "../kyc-package-export/protocol.mjs";
 
-const requestText = (timestamp, raw) => \`v1.kyc-share.\${timestamp}.\${raw}\`;
+const requestText = (timestamp, raw) => `v1.kyc-share.${timestamp}.${raw}`;
 const responseText = (body, payload) =>
-  \`v1.kyc-share-response.\${body.request_id}.\${body.operation}.\${sha(new TextEncoder().encode(payload))}\`;
+  `v1.kyc-share-response.${body.request_id}.${body.operation}.${sha(new TextEncoder().encode(payload))}`;
 
 function exactKeys(value, keys) {
   return value && typeof value === "object" && !Array.isArray(value) &&
