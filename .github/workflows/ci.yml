@@ -39,6 +39,7 @@ jobs:
           bun run vitest run --config vitest.status.config.ts
           node scripts/test-kyc-release-source.mjs
           node --test supabase/functions/kyc-package-export/handler.test.mjs
+          node --test supabase/functions/marketplace-document-share/handler.test.mjs
       - name: Synthetic encrypted backup and recovery regressions
         run: node --test ops/kyc-security/*.test.mjs
       - name: Assessment authorization and request-security regressions
@@ -72,6 +73,7 @@ jobs:
           supabase/functions/upload-kyc-document/index.ts
           supabase/functions/marketplace-storage-worker/index.ts
           supabase/functions/kyc-package-export/index.ts
+          supabase/functions/marketplace-document-share/index.ts
 
   audit:
     # Fail on advisories in production and development dependencies; no exceptions.
