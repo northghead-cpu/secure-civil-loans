@@ -243,24 +243,34 @@ begin
   if (auth.jwt()->>'role') is distinct from 'service_role' then
     raise exception 'Trusted document-sharing service required' using errcode='42501';
   end if;
-  if p_event_type is null or p_access_channel is null or p_actor_type is null or p_request_id is null
-    or p_event_type not in (
-      'document_viewed','document_downloaded','access_denied',
-      'grant_revoked','grant_expired','grant_consumed','source_revalidation_failed'
-    ) or p_access_channel not in ('portal','api')
-    or p_actor_type not in ('marketplace_service','handshake_staff','lender_api','system')
-    or (p_actor_reference is not null
-      and p_actor_reference !~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
-      and p_actor_reference not in ('marketplace-document-share','system'))
-    or jsonb_typeof(coalesce(p_metadata,'{}'::jsonb)) is distinct from 'object'
-    or exists (
-      select 1 from jsonb_each(coalesce(p_metadata,'{}'::jsonb)) entry
-      where entry.key not in ('result','reason_code','source_fingerprint','document_count','byte_count','duration_ms','correlation_id','http_status')
-        or jsonb_typeof(entry.value) in ('object','array')
-        or length(entry.value::text)>256
-    )
-    or (p_event_type in ('document_viewed','document_downloaded')) <> (p_item_id is not null)
-    or p_event_type = 'grant_issued' then
+  if p_event_type is null or p_access_channel is null or p_actor_type is null or p_request_id is null then
+    raise exception 'Invalid document-sharing event' using errcode='22023';
+  end if;
+  if p_event_type not in ('document_viewed','document_downloaded','access_denied','grant_revoked','grant_expired','grant_consumed','source_revalidation_failed') then
+    raise exception 'Invalid document-sharing event' using errcode='22023';
+  end if;
+  if p_access_channel not in ('portal','api') or p_actor_type not in ('marketplace_service','handshake_staff','lender_api','system') then
+    raise exception 'Invalid document-sharing event' using errcode='22023';
+  end if;
+  if p_actor_reference is not null
+    and p_actor_reference !~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
+    and p_actor_reference not in ('marketplace-document-share','system') then
+    raise exception 'Invalid document-sharing actor reference' using errcode='22023';
+  end if;
+  if jsonb_typeof(coalesce(p_metadata,'{}'::jsonb)) is distinct from 'object' then
+    raise exception 'Invalid document-sharing metadata' using errcode='22023';
+  end if;
+  if exists (
+    select 1 from jsonb_each(coalesce(p_metadata,'{}'::jsonb)) entry
+    where entry.key not in ('result','reason_code','source_fingerprint','document_count','byte_count','duration_ms','correlation_id','http_status')
+      or jsonb_typeof(entry.value) in ('object','array')
+      or length(entry.value::text)>256
+  ) then
+    raise exception 'Invalid document-sharing metadata' using errcode='22023';
+  end if;
+  if (p_event_type in ('document_viewed','document_downloaded')) <> (p_item_id is not null) then
+    raise exception 'Invalid document-sharing item reference' using errcode='22023';
+  end if;
     raise exception 'Invalid document-sharing event' using errcode='22023';
   end if;
 
