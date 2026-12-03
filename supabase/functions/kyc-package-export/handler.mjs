@@ -31,7 +31,6 @@ export function makeExport({
       return fail(503, "KYC_SOURCE_NOT_CONFIGURED");
     if (req.method !== "POST" || req.headers.has("origin"))
       return fail(403, "SERVER_ONLY");
-    if (now() >= Date.parse("2026-11-30T22:00:00Z"))
       return fail(503, "PILOT_ENDED");
     try {
       if (req.headers.get("content-type")?.split(";")[0] !== "application/json")
