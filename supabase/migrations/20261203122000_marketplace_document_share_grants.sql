@@ -28,7 +28,7 @@ begin
   if (auth.jwt()->>'role') is distinct from 'service_role' then
     raise exception 'Trusted service required' using errcode='42501';
   end if;
-  if p_handoff_id is null or p_request_id is null or p_access_channel not in ('portal','api')
+  if p_handoff_id is null or p_request_id is null or p_access_channel is null or p_access_channel not in ('portal','api')
     or p_lender_name is null or length(btrim(p_lender_name)) not between 2 and 160
     or p_source_fingerprint is null or p_source_fingerprint !~ '^[a-f0-9]{64}$'
     or p_items is null or jsonb_typeof(p_items) is distinct from 'array'
