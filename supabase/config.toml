@@ -43,3 +43,7 @@ inactivity_timeout = "30m"
 
 [functions.handshake-status]
 verify_jwt = false
+
+[functions.marketplace-document-share]
+# Server-to-server HMAC authentication is enforced by the function itself.
+verify_jwt = false
