@@ -24,6 +24,8 @@ jobs:
         run: node --test scripts/migration-history.test.mjs
       - name: Marketplace database foundation schema checks
         run: bun run test:database-foundation
+      - name: Marketplace document-sharing grant authorization checks
+        run: bun run test:document-share-grants
       - run: bun run vitest run
       - name: Payslip scanner identity and verdict restrictions
         run: node --test supabase/functions/payslip-forensics-worker/policy.test.mjs
