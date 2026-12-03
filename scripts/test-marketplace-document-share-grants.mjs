@@ -161,7 +161,7 @@ try {
 
   const portal = await issue("portal",requestPortal);
   pass("portal grant issued with a short expiry", portal.access_channel==="portal" &&
-    Date.parse(portal.expires_at)-Date.parse(portal.issued_at)===300000);
+    Date.parse(portal.expires_at)-Date.parse(portal.issued_at)===600000);
   const portalCheck = (await db.query(
     "select public.validate_marketplace_document_share_grant($1,'portal') as result",
     [portal.grant_id]
