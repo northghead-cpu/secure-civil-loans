@@ -1,6 +1,6 @@
 {
   "project_ref": "zdpeaxkormwjrgllwalq",
-  "observed_on": "2026-11-10",
+  "observed_on": "2026-12-03",
   "canonical": [
     {
       "version": "20260225144117",
@@ -1219,6 +1219,111 @@
       "path": "20261110082452_marketplace_kyc_release_source.sql",
       "sha256": "c01e314e434258c65a32fee11ba5e98cb542fdd4fe55a7ac6dc94ae0f2f14b20",
       "source": "recorded_production_sql"
+    },
+    {
+      "version": "20261111074019",
+      "name": "authenticated_handshake_status",
+      "path": "20261111074019_authenticated_handshake_status.sql",
+      "source": "live_reconciled",
+      "sha256": "2c597fa08c13d920555b3d09a1ea2a6511f72024d5cfc892d4210709f7fadaed"
+    },
+    {
+      "version": "20261111074544",
+      "name": "integration_supporting_indexes",
+      "path": "20261111074544_integration_supporting_indexes.sql",
+      "source": "live_reconciled",
+      "sha256": "b25d80445a29f80fa7b019b0907637e7182d147182bf1b5d7e1ea33c5dcbccfa"
+    },
+    {
+      "version": "20261111093549",
+      "name": "remove_kyc_scan_release_prerequisite",
+      "path": "20261111093549_remove_kyc_scan_release_prerequisite.sql",
+      "source": "live_reconciled",
+      "sha256": "ce7ed6a7076b0ac6340ecc23f035e4b513057b5c3fe7d97131a3e815c91d57bb"
+    },
+    {
+      "version": "20261117092504",
+      "name": "assisted_customer_intake",
+      "path": "20261117092504_assisted_customer_intake.sql",
+      "source": "live_reconciled",
+      "sha256": "139d1e9f74ab2c12589413c803fe58fbe0eaf9e09af435cc82a8bb9eeba28bbf"
+    },
+    {
+      "version": "20261117092519",
+      "name": "kyc_requirement_exceptions",
+      "path": "20261117092519_kyc_requirement_exceptions.sql",
+      "source": "live_reconciled",
+      "sha256": "7e3c129976c5146106fcaa5339714be7323e2a59fa02df663f9ebe9eb28565d8"
+    },
+    {
+      "version": "20261117105342",
+      "name": "bank_statement_evidence",
+      "path": "20261117105342_bank_statement_evidence.sql",
+      "source": "live_reconciled",
+      "sha256": "44916b8714935e3e2dee0cba3c1f7e6a1a123af7ecaeac981354b3ae9db15e25"
+    },
+    {
+      "version": "20261117170507",
+      "name": "automated_financial_documents",
+      "path": "20261117170507_automated_financial_documents.sql",
+      "source": "live_reconciled",
+      "sha256": "d89f199d38b6ce38b993cd6068dda6084b4ee1779f3fab323cb3546bb395cc83"
+    },
+    {
+      "version": "20261117172504",
+      "name": "enable_financial_document_schedule",
+      "path": "20261117172504_enable_financial_document_schedule.sql",
+      "source": "live_reconciled",
+      "sha256": "ee9574e3b0dc832af234c4cfc44c0c6880775bca542e5ce7b2878c997fd4e3c4"
+    },
+    {
+      "version": "20261117221411",
+      "name": "immediate_financial_analysis",
+      "path": "20261117221411_immediate_financial_analysis.sql",
+      "source": "live_reconciled",
+      "sha256": "49a3a1db2b90b3bb4a7caee4a23a53c4838236e3b40c7d4ed36dfaa14fdd82cc"
+    },
+    {
+      "version": "20261203191548",
+      "name": "marketplace_document_share_ledger",
+      "path": "20261203191548_marketplace_document_share_ledger.sql",
+      "source": "live_reconciled",
+      "sha256": "a31233b44811bdb8a3021a85867d5bb053a18a65fbe9195cdc68d5b13f6759c1"
+    },
+    {
+      "version": "20261203191554",
+      "name": "financial_assessment_history",
+      "path": "20261203191554_financial_assessment_history.sql",
+      "source": "live_reconciled",
+      "sha256": "260dddea3f68c170a6d235c051077306fcfee58f0ee6237e8c85ca03296daa93"
+    },
+    {
+      "version": "20261203191559",
+      "name": "marketplace_document_share_grants",
+      "path": "20261203191559_marketplace_document_share_grants.sql",
+      "source": "live_reconciled",
+      "sha256": "e113c6c6bc18270383465307d84f9b250bcc5ceee2c19a76edd8ae7a78e88672"
+    },
+    {
+      "version": "20261203191605",
+      "name": "marketplace_kyc_release_cutoff_removal",
+      "path": "20261203191605_marketplace_kyc_release_cutoff_removal.sql",
+      "source": "live_reconciled",
+      "sha256": "28a378be779981cd6ec00d122a71e6a45a05918105a0de7ca0479d919a112d77"
+    },
+    {
+      "version": "20261203191612",
+      "name": "marketplace_lender_document_access_pilot_expiry",
+      "path": "20261203191612_marketplace_lender_document_access_pilot_expiry.sql",
+      "source": "live_reconciled",
+      "sha256": "2b203625b50d6e130d47aa187fd9ab4a99ad488f080e96579d0096a60bca2a8c"
+    },
+    {
+      "version": "20261203192213",
+      "name": "restrict_internal_sensitive_tables_rls",
+      "path": "20261203192213_restrict_internal_sensitive_tables_rls.sql",
+      "source": "live_reconciled",
+      "sha256": "b0a051502be97b5b01888a53912dc844a868fb2acc1d2276140c466d803229ad"
     }
   ],
   "archive_root": "supabase/migration-history/archive/2026-11-10",

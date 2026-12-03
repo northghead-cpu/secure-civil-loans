@@ -1,6 +1,6 @@
 {
   "project_ref": "zdpeaxkormwjrgllwalq",
-  "observed_on": "2026-11-10",
+  "observed_on": "2026-12-03",
   "history": [
     {
       "version": "20260225144117",
@@ -697,6 +697,66 @@
     {
       "version": "20261110082452",
       "name": "marketplace_kyc_release_source"
+    },
+    {
+      "version": "20261111074019",
+      "name": "authenticated_handshake_status"
+    },
+    {
+      "version": "20261111074544",
+      "name": "integration_supporting_indexes"
+    },
+    {
+      "version": "20261111093549",
+      "name": "remove_kyc_scan_release_prerequisite"
+    },
+    {
+      "version": "20261117092504",
+      "name": "assisted_customer_intake"
+    },
+    {
+      "version": "20261117092519",
+      "name": "kyc_requirement_exceptions"
+    },
+    {
+      "version": "20261117105342",
+      "name": "bank_statement_evidence"
+    },
+    {
+      "version": "20261117170507",
+      "name": "automated_financial_documents"
+    },
+    {
+      "version": "20261117172504",
+      "name": "enable_financial_document_schedule"
+    },
+    {
+      "version": "20261117221411",
+      "name": "immediate_financial_analysis"
+    },
+    {
+      "version": "20261203191548",
+      "name": "marketplace_document_share_ledger"
+    },
+    {
+      "version": "20261203191554",
+      "name": "financial_assessment_history"
+    },
+    {
+      "version": "20261203191559",
+      "name": "marketplace_document_share_grants"
+    },
+    {
+      "version": "20261203191605",
+      "name": "marketplace_kyc_release_cutoff_removal"
+    },
+    {
+      "version": "20261203191612",
+      "name": "marketplace_lender_document_access_pilot_expiry"
+    },
+    {
+      "version": "20261203192213",
+      "name": "restrict_internal_sensitive_tables_rls"
     }
   ],
   "canonicalized_sources": [],
