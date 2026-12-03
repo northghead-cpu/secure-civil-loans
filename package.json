@@ -13,7 +13,8 @@
     "test:watch": "vitest",
     "test:db-ui": "node scripts/test-ui-database.mjs",
     "test:storage-security": "node scripts/test-marketplace-storage.mjs",
-    "test:security": "node scripts/test-assessment-remediation.mjs"
+    "test:security": "node scripts/test-assessment-remediation.mjs",
+    "test:database-foundation": "node scripts/test-marketplace-database-foundation.mjs"
   },
   "dependencies": {
     "@21st-sdk/agent": "^0.0.16",
