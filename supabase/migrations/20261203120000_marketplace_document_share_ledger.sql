@@ -11,7 +11,7 @@ begin
   if to_regclass('public.kyc_documents') is null then
     raise exception 'Required Marketplace table public.kyc_documents is missing';
   end if;
-  if to_regclass('private') is null then
+  if not exists (select 1 from pg_namespace where nspname = 'private') then
     raise exception 'Required private schema is missing';
   end if;
 end
