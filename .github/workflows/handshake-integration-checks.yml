@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - feat/handshake-api-integration
+      - rbac-operational-roles
   pull_request:
     branches:
       - main
@@ -22,6 +23,10 @@ jobs:
           cache: npm
       - name: Install dependencies (validate package.json while lockfile reconciliation is pending)
         run: npm install --no-audit --no-fund
+      - name: Customer Support and Compliance RBAC migration regressions
+        run: node scripts/test-customer-support-compliance-rbac.mjs
+      - name: Handshake referral security regressions
+        run: node scripts/test-referral-security.mjs
       - name: Production build
         run: npm run build
       - name: Unit tests
@@ -34,5 +39,12 @@ jobs:
       - uses: denoland/setup-deno@v2
         with:
           deno-version: v2.x
-      - name: Type-check sender and shared CORS helper
-        run: deno check supabase/functions/send-handshake-referral/index.ts
+      - name: Type-check privileged Edge Functions
+        run: |
+          deno check supabase/functions/send-handshake-referral/index.ts
+          deno check supabase/functions/admin-create-customer/index.ts
+          deno check supabase/functions/crb-proxy/index.ts
+          deno check supabase/functions/process-loan/index.ts
+          deno check supabase/functions/reference-data/index.ts
+          deno check supabase/functions/incidents-sync/index.ts
+          deno check supabase/functions/sheets-export/index.ts

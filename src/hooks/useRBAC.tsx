@@ -49,159 +49,71 @@ export interface RBACPermissions {
 
 export const ROLE_PERMISSIONS: Record<AppRole, RBACPermissions> = {
   super_admin: {
-    canViewProfiles: true,
-    canEditProfiles: true,
-    canEditProfileIdentity: true,
-    canEditProfileEmployment: true,
-    canEditLoanApplications: true,
-    canExportData: true,
-    canViewAuditLogs: true,
-    canViewLoanApplications: true,
-    canChangeSystemSettings: true,
-    canManageUsers: true,
-    canAssignRoles: true,
-    canDeactivateUsers: true,
-    canDeleteRecords: true,
-    canApproveChanges: true,
-    canUploadDocuments: true,
-    canManageLenderProducts: true,
-    canManageCommissions: true,
-    canViewFinancials: true,
-    canManagePayouts: true,
-    canManageAutomations: true,
-    canManageRoles: true,
-    canExportCustomerData: true,
-    canPerformCreditChecks: true,
+    canViewProfiles: true, canEditProfiles: true, canEditProfileIdentity: true,
+    canEditProfileEmployment: true, canEditLoanApplications: true, canExportData: true,
+    canViewAuditLogs: true, canViewLoanApplications: true, canChangeSystemSettings: true,
+    canManageUsers: true, canAssignRoles: true, canDeactivateUsers: true,
+    canDeleteRecords: true, canApproveChanges: true, canUploadDocuments: true,
+    canManageLenderProducts: true, canManageCommissions: true, canViewFinancials: true,
+    canManagePayouts: true, canManageAutomations: true, canManageRoles: true,
+    canExportCustomerData: true, canPerformCreditChecks: true,
   },
+  // "admin" is the existing database role used for Customer Support.
+  // "data_entry_team" is retained as a compatibility alias for existing staff.
   admin: {
-    canViewProfiles: true,
-    canEditProfiles: true,
-    canEditProfileIdentity: true,
-    canEditProfileEmployment: true,
-    canEditLoanApplications: true,
-    canExportData: true,
-    canViewAuditLogs: true,
-    canViewLoanApplications: true,
-    canChangeSystemSettings: false,
-    canManageUsers: true,
-    canAssignRoles: true,
-    canDeactivateUsers: true,
-    canDeleteRecords: false,
-    canApproveChanges: true,
-    canUploadDocuments: true,
-    canManageLenderProducts: true,
-    canManageCommissions: false,
-    canViewFinancials: true,
-    canManagePayouts: true,
-    canManageAutomations: false,
-    canManageRoles: true,
-    canExportCustomerData: true,
-    canPerformCreditChecks: true,
+    canViewProfiles: true, canEditProfiles: true, canEditProfileIdentity: true,
+    canEditProfileEmployment: true, canEditLoanApplications: true, canExportData: false,
+    canViewAuditLogs: false, canViewLoanApplications: true, canChangeSystemSettings: false,
+    canManageUsers: false, canAssignRoles: false, canDeactivateUsers: false,
+    canDeleteRecords: false, canApproveChanges: false, canUploadDocuments: true,
+    canManageLenderProducts: false, canManageCommissions: false, canViewFinancials: false,
+    canManagePayouts: false, canManageAutomations: false, canManageRoles: false,
+    canExportCustomerData: false, canPerformCreditChecks: false,
   },
   super_user: {
-    canViewProfiles: true,
-    canEditProfiles: false,
-    canEditProfileIdentity: false,
-    canEditProfileEmployment: false,
-    canEditLoanApplications: false,
-    canExportData: true,
-    canViewAuditLogs: true,
-    canViewLoanApplications: true,
-    canChangeSystemSettings: false,
-    canManageUsers: false,
-    canAssignRoles: false,
-    canDeactivateUsers: false,
-    canDeleteRecords: false,
-    canApproveChanges: false,
-    canUploadDocuments: true,
-    canManageLenderProducts: false,
-    canManageCommissions: false,
-    canViewFinancials: true,
-    canManagePayouts: false,
-    canManageAutomations: false,
-    canManageRoles: false,
-    canExportCustomerData: false,
-    canPerformCreditChecks: false,
+    canViewProfiles: true, canEditProfiles: false, canEditProfileIdentity: false,
+    canEditProfileEmployment: false, canEditLoanApplications: false, canExportData: false,
+    canViewAuditLogs: false, canViewLoanApplications: true, canChangeSystemSettings: false,
+    canManageUsers: false, canAssignRoles: false, canDeactivateUsers: false,
+    canDeleteRecords: false, canApproveChanges: false, canUploadDocuments: false,
+    canManageLenderProducts: false, canManageCommissions: false, canViewFinancials: false,
+    canManagePayouts: false, canManageAutomations: false, canManageRoles: false,
+    canExportCustomerData: false, canPerformCreditChecks: false,
   },
   compliance_team: {
-    canViewProfiles: true,
-    canEditProfiles: false,
-    canEditProfileIdentity: false,
-    canEditProfileEmployment: false,
-    canEditLoanApplications: false,
-    canExportData: false,
-    canViewAuditLogs: true,
-    canViewLoanApplications: true,
-    canChangeSystemSettings: false,
-    canManageUsers: false,
-    canAssignRoles: false,
-    canDeactivateUsers: false,
-    canDeleteRecords: false,
-    canApproveChanges: false,
-    canUploadDocuments: false,
-    canManageLenderProducts: false,
-    canManageCommissions: false,
-    canViewFinancials: false,
-    canManagePayouts: false,
-    canManageAutomations: false,
-    canManageRoles: false,
-    canExportCustomerData: false,
-    canPerformCreditChecks: false,
+    canViewProfiles: true, canEditProfiles: false, canEditProfileIdentity: false,
+    canEditProfileEmployment: false, canEditLoanApplications: false, canExportData: false,
+    canViewAuditLogs: true, canViewLoanApplications: true, canChangeSystemSettings: false,
+    canManageUsers: false, canAssignRoles: false, canDeactivateUsers: false,
+    canDeleteRecords: false, canApproveChanges: true, canUploadDocuments: false,
+    canManageLenderProducts: false, canManageCommissions: false, canViewFinancials: false,
+    canManagePayouts: false, canManageAutomations: false, canManageRoles: false,
+    canExportCustomerData: false, canPerformCreditChecks: false,
   },
   data_entry_team: {
-    canViewProfiles: true,
-    canEditProfiles: false,
-    canEditProfileIdentity: false,
-    canEditProfileEmployment: false,
-    canEditLoanApplications: false,
-    canExportData: false,
-    canViewAuditLogs: false,
-    canViewLoanApplications: false,
-    canChangeSystemSettings: false,
-    canManageUsers: false,
-    canAssignRoles: false,
-    canDeactivateUsers: false,
-    canDeleteRecords: false,
-    canApproveChanges: false,
-    canUploadDocuments: false,
-    canManageLenderProducts: false,
-    canManageCommissions: false,
-    canViewFinancials: false,
-    canManagePayouts: false,
-    canManageAutomations: false,
-    canManageRoles: false,
-    canExportCustomerData: false,
-    canPerformCreditChecks: false,
+    canViewProfiles: true, canEditProfiles: true, canEditProfileIdentity: true,
+    canEditProfileEmployment: true, canEditLoanApplications: true, canExportData: false,
+    canViewAuditLogs: false, canViewLoanApplications: true, canChangeSystemSettings: false,
+    canManageUsers: false, canAssignRoles: false, canDeactivateUsers: false,
+    canDeleteRecords: false, canApproveChanges: false, canUploadDocuments: true,
+    canManageLenderProducts: false, canManageCommissions: false, canViewFinancials: false,
+    canManagePayouts: false, canManageAutomations: false, canManageRoles: false,
+    canExportCustomerData: false, canPerformCreditChecks: false,
   },
   user: {
-    canViewProfiles: true,
-    canEditProfiles: false,
-    canEditProfileIdentity: false,
-    canEditProfileEmployment: false,
-    canEditLoanApplications: false,
-    canExportData: false,
-    canViewAuditLogs: false,
-    canViewLoanApplications: false,
-    canChangeSystemSettings: false,
-    canManageUsers: false,
-    canAssignRoles: false,
-    canDeactivateUsers: false,
-    canDeleteRecords: false,
-    canApproveChanges: false,
-    canUploadDocuments: true,
-    canManageLenderProducts: false,
-    canManageCommissions: false,
-    canViewFinancials: false,
-    canManagePayouts: false,
-    canManageAutomations: false,
-    canManageRoles: false,
-    canExportCustomerData: false,
-    canPerformCreditChecks: false,
+    canViewProfiles: true, canEditProfiles: false, canEditProfileIdentity: false,
+    canEditProfileEmployment: false, canEditLoanApplications: false, canExportData: false,
+    canViewAuditLogs: false, canViewLoanApplications: false, canChangeSystemSettings: false,
+    canManageUsers: false, canAssignRoles: false, canDeactivateUsers: false,
+    canDeleteRecords: false, canApproveChanges: false, canUploadDocuments: true,
+    canManageLenderProducts: false, canManageCommissions: false, canViewFinancials: false,
+    canManagePayouts: false, canManageAutomations: false, canManageRoles: false,
+    canExportCustomerData: false, canPerformCreditChecks: false,
   },
 };
 
 // Fields that data_entry_team can edit
-export const DATA_ENTRY_EDITABLE_FIELDS = ["full_name", "nrc_number"];
+export const DATA_ENTRY_EDITABLE_FIELDS = ["full_name", "nrc_number", "employer", "employee_number", "salary"];
 
 // Fields that super_user can edit on profiles
 export const SUPER_USER_PROFILE_FIELDS = [
@@ -273,7 +185,21 @@ const ROLE_PRIORITY: AppRole[] = [
   "user",
 ];
 
-function mergePermissions(roles: AppRole[]): RBACPermissions {
+export function mergePermissions(roles: AppRole[]): RBACPermissions {
+  // Customer Support's two legacy assignments are one operating role.
+  // Any cross-functional staff-role combination fails closed to prevent
+  // privilege accumulation (for example, Customer Support + Compliance).
+  const staffGroups = new Set(
+    roles
+      .map((role) => {
+        if (role === "admin" || role === "data_entry_team") return "customer_support";
+        if (role === "user") return null;
+        return role;
+      })
+      .filter((role): role is string => role !== null),
+  );
+  if (staffGroups.size > 1) return { ...defaultPermissions };
+
   const merged = { ...defaultPermissions };
   for (const role of roles) {
     const perms = ROLE_PERMISSIONS[role];
@@ -384,23 +310,19 @@ export const useRBAC = () => useContext(RBACContext);
 
 // Role display helpers
 export const ROLE_LABELS: Record<string, string> = {
-  super_admin: "Super Admin",
-  admin: "Admin",
-  super_user: "Super User",
-  compliance_team: "Compliance Team",
-  data_entry_team: "Data Entry Team",
+  super_admin: "Super Administrator",
+  admin: "Customer Support",
+  super_user: "Legacy Read-Only Staff",
+  compliance_team: "Compliance Officer",
+  data_entry_team: "Customer Support",
   user: "User",
 };
 
 export const ROLE_DESCRIPTIONS: Record<string, string> = {
-  super_admin:
-    "Full platform access including system settings and configuration",
-  admin:
-    "Operational administration; system settings, commission changes and workflow definitions require Super Admin",
-  super_user:
-    "Read-only operational data and audit access. Cannot change settings, edit records, manage users or export the customer workbook.",
-  compliance_team:
-    "Read-only access to all profiles, applications, and audit logs for regulatory monitoring.",
-  data_entry_team:
-    "Read-only profile and verification access. Changes require an authorised administrator.",
+  super_admin: "Full platform access and exclusive authority to manage users, roles, and system configuration.",
+  admin: "Customer Support: process loan applications, handle customer records and documents, and submit consented applications after compliance clearance. No user administration or business-finance administration.",
+  super_user: "Legacy read-only role. Not assignable for new staff accounts.",
+  compliance_team: "Independently review KYC evidence, record verification decisions, and inspect audit history. No loan-processing or lender-submission authority.",
+  data_entry_team: "Legacy Customer Support assignment with the same operational permissions as Customer Support.",
+  user: "Borrower access to personal profile, documents, and loan applications.",
 };

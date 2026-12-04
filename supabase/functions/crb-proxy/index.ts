@@ -66,10 +66,10 @@ Deno.serve(async (req) => {
       },
       rolesForUser: async (id) => {
         const { data, error } = await supabase.from("user_roles").select("role")
-          .eq("user_id", id).in("role", ["admin", "super_admin"]).limit(1);
+          .eq("user_id", id).in("role", ["admin", "data_entry_team", "super_admin", "compliance_team", "super_user"]);
         return { data: data as { role: string }[] | null, error };
       },
-    }, authHeader);
+    }, authHeader, ["super_admin"]);
     if (authorization.status) {
       return new Response(JSON.stringify({ error: authorization.code }), {
         status: authorization.status,

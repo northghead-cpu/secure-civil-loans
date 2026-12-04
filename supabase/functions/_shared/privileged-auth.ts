@@ -18,9 +18,16 @@ type Authorization =
   | { userId?: never; status: 401 | 403 | 503; code: string };
 
 /** Validate identity remotely before inspecting any JWT claim. Fail closed. */
+function staffRoleGroup(role: string): string | null {
+  if (role === "admin" || role === "data_entry_team") return "customer_support";
+  if (["super_admin", "compliance_team", "super_user"].includes(role)) return role;
+  return null;
+}
+
 export async function requirePrivilegedMfa(
   client: UserClient,
   header: string | null,
+  allowedRoles: readonly string[] = ["admin", "super_admin"],
 ): Promise<Authorization> {
   if (!header?.startsWith("Bearer "))
     return { status: 401, code: "AUTH_REQUIRED" };
@@ -55,13 +62,22 @@ export async function requirePrivilegedMfa(
       return { status: 403, code: "ACCOUNT_SUSPENDED" };
     const roles = await client.rolesForUser(data.user.id);
     if (roles.error) return { status: 503, code: "AUTHORIZATION_UNAVAILABLE" };
-    const role = roles.data?.find((row) =>
-      ["admin", "super_admin"].includes(row.role),
+    const staffRoles = roles.data ?? [];
+    const roleGroups = new Set(
+      staffRoles
+        .map((row) => staffRoleGroup(row.role))
+        .filter((group): group is string => group !== null),
+    );
+    if (roleGroups.size > 1) {
+      return { status: 403, code: "ROLE_CONFLICT" };
+    }
+    const role = allowedRoles.find((allowedRole) =>
+      staffRoles.some((row) => row.role === allowedRole),
     );
     if (!role) {
       return { status: 403, code: "FORBIDDEN" };
     }
-    return { userId: data.user.id, role: role.role };
+    return { userId: data.user.id, role };
   } catch {
     return { status: 503, code: "AUTHORIZATION_UNAVAILABLE" };
   }

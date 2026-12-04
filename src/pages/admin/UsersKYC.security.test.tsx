@@ -2,7 +2,7 @@ import { it, expect, vi, beforeEach } from "vitest";
 import { render,screen,fireEvent,waitFor } from "@testing-library/react";
 import UsersKYC from "./UsersKYC";
 const mocks=vi.hoisted(()=>({read:vi.fn(),rpc:vi.fn(),download:vi.fn(),parse:vi.fn()}));
-vi.mock("@/hooks/useRBAC",()=>({useRBAC:()=>({hasRole:(r:string)=>r==="admin"})}));
+vi.mock("@/hooks/useRBAC",()=>({useRBAC:()=>({hasRole:(r:string)=>r==="compliance_team"})}));
 vi.mock("@/lib/readAllRows",()=>({readAllRows:mocks.read}));
 vi.mock("@/integrations/supabase/untyped",()=>({untypedDb:{rpc:mocks.rpc}}));
 vi.mock("@/integrations/supabase/client",()=>({supabase:{storage:{from:()=>({download:mocks.download})}}}));

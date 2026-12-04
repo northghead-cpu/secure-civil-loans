@@ -84,10 +84,8 @@ const roleBadgeColors: Record<string, string> = {
 };
 
 const assignableRoles: AppRole[] = [
-  "super_user",
-  "compliance_team",
-  "data_entry_team",
   "admin",
+  "compliance_team",
 ];
 
 const UserManagement = () => {

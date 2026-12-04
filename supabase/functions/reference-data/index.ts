@@ -7,7 +7,7 @@ import { requirePrivilegedMfa } from "../_shared/privileged-auth.ts";
  * use the optional Upstash cache; no customer records are cached.
  *
  * GET  ?resource=catalogue|comparison|underwriting-reference|crb-reference
- * POST { action: "invalidate", resource?: "..." }   (admin/super_admin only)
+ * POST { action: "invalidate", resource?: "..." }   (Super Admin only)
  */
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.50.0";
 import { corsHeadersFor } from "../_shared/cors.ts";
@@ -83,10 +83,10 @@ Deno.serve(async (req) => {
       },
       rolesForUser: async (id) => {
         const { data, error } = await supabase.from("user_roles").select("role")
-          .eq("user_id", id).in("role", ["admin", "super_admin"]).limit(1);
+          .eq("user_id", id).in("role", ["admin", "data_entry_team", "super_admin", "compliance_team", "super_user"]);
         return { data: data as { role: string }[] | null, error };
       },
-    }, authHeader);
+    }, authHeader, ["super_admin"]);
       if (authorization.status) return json({ error: authorization.code }, authorization.status);
 
       const resource = typeof body.resource === "string" ? body.resource : null;

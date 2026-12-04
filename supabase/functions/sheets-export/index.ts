@@ -10,7 +10,7 @@ import { requirePrivilegedMfa } from "../_shared/privileged-auth.ts";
  * sheets-export — server-side Riverbanc -> Google Sheets reporting sync.
  *
  * Security rules (do not relax):
- *  - Admin / super_admin only. The caller's JWT is verified and the role is
+ *  - Super Admin only. The caller's JWT is verified and the role is
  *    checked with public.has_role() before any data is read.
  *  - Runs entirely server-side. No database credentials or Google credentials
  *    ever reach the browser; the client only invokes this function.
@@ -124,12 +124,12 @@ Deno.serve(async (req) => {
           .from("user_roles")
           .select("role")
           .eq("user_id", id)
-          .in("role", ["admin", "super_admin"])
-          .limit(1);
+          .in("role", ["admin", "data_entry_team", "super_admin", "compliance_team", "super_user"]);
         return { data: data as { role: string }[] | null, error };
       },
     },
     authHeader,
+    ["super_admin"],
   );
   if (authorization.status)
     return json({ error: authorization.code, code: authorization.code }, authorization.status);

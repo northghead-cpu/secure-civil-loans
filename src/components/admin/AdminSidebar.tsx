@@ -37,13 +37,13 @@ const menuGroups: MenuGroup[] = [
     { title: "Customer Data Sheet", url: "/admin/financials/customer-data-sheet", icon: Sheet, requiredPermission: "canExportCustomerData" },
   ] },
   { label: "Operations", items: [
-    { title: "Support Desk", url: "/admin/support", icon: MessageCircle, requiredPermission: "canManageUsers" },
+    { title: "Support Desk", url: "/admin/support", icon: MessageCircle, requiredPermission: "canEditLoanApplications" },
     { title: "Incident Center", url: "/admin/incidents", icon: AlertOctagon, requiredPermission: "canManageUsers" },
   ] },
   { label: "Compliance", items: [
     { title: "Risk Flags", url: "/admin/compliance/risk-flags", icon: ShieldAlert, requiredPermission: "canViewLoanApplications" },
     { title: "Audit Logs", url: "/admin/compliance/audit-logs", icon: ScrollText, requiredPermission: "canViewAuditLogs" },
-    { title: "Payroll Integration", url: "/admin/compliance/payroll", icon: Link2, requiredPermission: "canViewLoanApplications" },
+    { title: "Payroll Integration", url: "/admin/compliance/payroll", icon: Link2, requiredPermission: "canChangeSystemSettings" },
     { title: "Credit Bureau Check", url: "/admin/credit-bureau", icon: CreditCard, requiredPermission: "canPerformCreditChecks" },
   ] },
   { label: "Tools", items: [

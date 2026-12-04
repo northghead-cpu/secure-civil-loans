@@ -96,7 +96,7 @@ const UnderwritingPage = () => {
         .then(({ data }) => {
           const roles = (data || []).map((r: { role: string }) => r.role);
           const hasAdminRole = roles.some((r: string) =>
-            ["admin", "super_admin"].includes(r),
+            ["super_admin"].includes(r),
           );
           setIsAdmin(hasAdminRole);
           if (!hasAdminRole) {

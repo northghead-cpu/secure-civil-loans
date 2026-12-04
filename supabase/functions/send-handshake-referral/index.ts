@@ -106,10 +106,10 @@ Deno.serve(async (req: Request) => {
     },
     rolesForUser: async (id) => {
       const { data, error } = await asUser.from("user_roles").select("role")
-        .eq("user_id", id).in("role", ["admin", "super_admin"]).limit(1);
+        .eq("user_id", id).in("role", ["admin", "data_entry_team", "super_admin", "compliance_team", "super_user"]);
       return { data: data as { role: string }[] | null, error };
     },
-  }, authHeader);
+  }, authHeader, ["admin", "data_entry_team", "super_admin"]);
   if (authorization.status) {
     console.warn(JSON.stringify({ event: "referral.access_denied", request_id: requestId, code: authorization.code }));
     return json(authorization.status, { error: authorization.code }, cors);
@@ -125,7 +125,7 @@ Deno.serve(async (req: Request) => {
     .from("user_roles")
     .select("role")
     .eq("user_id", authData.user.id)
-    .in("role", ["admin", "super_admin"]);
+    .in("role", ["admin", "data_entry_team", "super_admin"]);
   if (roleError) {
     console.error("[send-handshake-referral] role lookup failed", roleError.code ?? "UNKNOWN");
     return json(500, { error: "ROLE_LOOKUP_FAILED" }, cors);
@@ -147,6 +147,20 @@ Deno.serve(async (req: Request) => {
     return json(500, { error: "HANDOFF_LOOKUP_FAILED" }, cors);
   }
   if (!handoff) return json(404, { error: "HANDOFF_NOT_FOUND" }, cors);
+
+  // Lender submission is permitted only after an independent KYC clearance.
+  const { data: applicantProfile, error: applicantProfileError } = await admin
+    .from("profiles")
+    .select("kyc_status")
+    .eq("user_id", handoff.user_id)
+    .maybeSingle();
+  if (applicantProfileError) {
+    console.error("[send-handshake-referral] failed to verify applicant clearance", applicantProfileError.code ?? "UNKNOWN");
+    return json(500, { error: "KYC_CLEARANCE_LOOKUP_FAILED" }, cors);
+  }
+  if (!applicantProfile || !["COMPLETED", "VERIFIED"].includes(String(applicantProfile.kyc_status ?? "").toUpperCase())) {
+    return json(409, { error: "COMPLIANCE_CLEARANCE_REQUIRED" }, cors);
+  }
   if (!["authorized", "preparing", "sent_to_lender"].includes(handoff.status) || !handoff.authorized_at ||
       !handoff.authorization_signature || !handoff.authorization_version) {
     return json(409, { error: "HANDOFF_NOT_AUTHORIZED" }, cors);
@@ -300,7 +314,7 @@ Deno.serve(async (req: Request) => {
 
   await admin.from("audit_logs").insert({
     user_id: authData.user.id,
-    role: roleRows.some((r: { role: string }) => r.role === "super_admin") ? "super_admin" : "admin",
+    role: roleRows.some((r: { role: string }) => r.role === "super_admin") ? "super_admin" : roleRows.some((r: { role: string }) => r.role === "admin") ? "admin" : "data_entry_team",
     action_performed: "handshake_referral_accepted",
     record_id: handoff.id,
     table_name: "application_handoffs",
