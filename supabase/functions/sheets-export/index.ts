@@ -10,7 +10,7 @@ import { requirePrivilegedMfa } from "../_shared/privileged-auth.ts";
  * sheets-export — server-side Riverbanc -> Google Sheets reporting sync.
  *
  * Security rules (do not relax):
- *  - Admin / super_admin only. The caller's JWT is verified and the role is
+ *  - Super Admin only. The caller's JWT is verified and the role is
  *    checked with public.has_role() before any data is read.
  *  - Runs entirely server-side. No database credentials or Google credentials
  *    ever reach the browser; the client only invokes this function.
