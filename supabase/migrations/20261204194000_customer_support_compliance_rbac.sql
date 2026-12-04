@@ -241,6 +241,31 @@ ALTER POLICY bank_admin_update ON public.bank_products
   USING (private.has_role('super_admin'))
   WITH CHECK (private.has_role('super_admin'));
 
+-- Business finance, payroll administration, automation, credit-check and
+-- incident-management records are not available to operational staff.
+ALTER POLICY lender_commission_settings_admin_read ON public.lender_commission_settings
+  USING (private.has_role('super_admin'));
+ALTER POLICY "Admins can view all payouts" ON public.payouts
+  USING (private.has_role('super_admin'));
+ALTER POLICY "Payment receipts owner or financial admin" ON public.payment_receipts
+  USING (
+    user_id = (SELECT auth.uid())
+    OR private.has_role('super_admin')
+  );
+ALTER POLICY automation_rules_select_admin ON public.automation_rules
+  USING (private.has_role('super_admin'));
+ALTER POLICY "Admins can insert credit checks" ON public.credit_checks
+  WITH CHECK (private.has_role('super_admin'));
+ALTER POLICY "Admins can view all credit checks" ON public.credit_checks
+  USING (private.has_role('super_admin'));
+ALTER POLICY incidents_admin_select ON public.incidents
+  USING (private.has_role('super_admin'));
+ALTER POLICY incidents_admin_update ON public.incidents
+  USING (private.has_role('super_admin'))
+  WITH CHECK (private.has_role('super_admin'));
+ALTER POLICY payroll_integrations_admin_read ON public.payroll_integrations
+  USING (private.has_role('super_admin'));
+
 -- Payroll deduction administration and staff visibility are Super Admin-only.
 DROP POLICY IF EXISTS "Admins can revoke authorizations" ON public.payroll_deduction_authorizations;
 CREATE POLICY payroll_authorization_super_admin_update
