@@ -106,8 +106,8 @@ Deno.serve(async (req) => {
   const authz = await requirePrivilegedMfa({
     auth: asUser.auth,
     accountForUser: async (id) => { const { data, error } = await asUser.from("profiles").select("account_status").eq("user_id", id).maybeSingle(); return { data, error }; },
-    rolesForUser: async (id) => { const { data, error } = await asUser.from("user_roles").select("role").eq("user_id", id).in("role", ["super_admin"]).limit(1); return { data: data as { role: string }[] | null, error }; },
-  }, authHeader);
+    rolesForUser: async (id) => { const { data, error } = await asUser.from("user_roles").select("role").eq("user_id", id).in("role", ["admin", "data_entry_team", "super_admin", "compliance_team", "super_user"]); return { data: data as { role: string }[] | null, error }; },
+  }, authHeader, ["super_admin"]);
   if (authz.status) return json({ code: authz.code }, authz.status);
 
   let action = "status";
