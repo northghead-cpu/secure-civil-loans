@@ -7,7 +7,7 @@ import { requirePrivilegedMfa } from "../_shared/privileged-auth.ts";
  * use the optional Upstash cache; no customer records are cached.
  *
  * GET  ?resource=catalogue|comparison|underwriting-reference|crb-reference
- * POST { action: "invalidate", resource?: "..." }   (admin/super_admin only)
+ * POST { action: "invalidate", resource?: "..." }   (Super Admin only)
  */
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.50.0";
 import { corsHeadersFor } from "../_shared/cors.ts";
