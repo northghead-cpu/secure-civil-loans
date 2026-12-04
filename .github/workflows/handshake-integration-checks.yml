@@ -38,5 +38,12 @@ jobs:
       - uses: denoland/setup-deno@v2
         with:
           deno-version: v2.x
-      - name: Type-check sender and shared CORS helper
-        run: deno check supabase/functions/send-handshake-referral/index.ts
+      - name: Type-check privileged Edge Functions
+        run: |
+          deno check supabase/functions/send-handshake-referral/index.ts
+          deno check supabase/functions/admin-create-customer/index.ts
+          deno check supabase/functions/crb-proxy/index.ts
+          deno check supabase/functions/process-loan/index.ts
+          deno check supabase/functions/reference-data/index.ts
+          deno check supabase/functions/incidents-sync/index.ts
+          deno check supabase/functions/sheets-export/index.ts
