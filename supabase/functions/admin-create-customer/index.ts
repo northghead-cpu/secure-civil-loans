@@ -15,8 +15,8 @@ Deno.serve(async (req) => {
   const access=await requirePrivilegedMfa({
    auth:client.auth,
    accountForUser:id=>client.from("profiles").select("account_status").eq("user_id",id).maybeSingle(),
-   rolesForUser:id=>client.from("user_roles").select("role").eq("user_id",id).eq("role","super_admin"),
-  },header);
+   rolesForUser:id=>client.from("user_roles").select("role").eq("user_id",id).in("role", ["admin", "data_entry_team", "super_admin", "compliance_team", "super_user"]),
+  },header,["super_admin"]);
   if(access.status)return json(access.status,{error:access.code});
   if(access.role!=="super_admin")return json(403,{error:"SUPER_ADMIN_REQUIRED"});
   const body=JSON.parse(new TextDecoder().decode(await readBoundedBytes(req,4096,10000)));
