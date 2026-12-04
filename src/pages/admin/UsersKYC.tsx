@@ -41,7 +41,8 @@ type Document = {
 };
 export default function UsersKYC() {
   const { hasRole } = useRBAC();
-  const canReview = hasRole("admin") || hasRole("super_admin");
+  const canInspectDocuments = hasRole("admin") || hasRole("data_entry_team") || hasRole("compliance_team") || hasRole("super_admin");
+  const canReviewKyc = hasRole("compliance_team") || hasRole("super_admin");
   const [profiles, setProfiles] = useState<Profile[]>([]);
   const [selected, setSelected] = useState<Profile | null>(null);
   const [documents, setDocuments] = useState<Document[]>([]);
@@ -258,7 +259,7 @@ export default function UsersKYC() {
               <p className="text-sm">
                 Submission signature: {selected.kyc_signature || "Not recorded"}
               </p>
-              {canReview && <FinancialAnalysisPreview key={selected.user_id} userId={selected.user_id} />}
+              {canInspectDocuments && <FinancialAnalysisPreview key={selected.user_id} userId={selected.user_id} />}
               {documentsLoading ? (
                 <p>Loading evidence…</p>
               ) : documentError ? (
@@ -284,7 +285,7 @@ export default function UsersKYC() {
                         Open {d.document_type.toLowerCase().replace(/_/g, " ")}{" "}
                         evidence
                       </Button>
-                      {d.document_type === "PAYSLIP" && canReview && (
+                      {d.document_type === "PAYSLIP" && canInspectDocuments && (
                         <div className="mt-3 space-y-2">
                           <PayslipForensics key={d.id} documentId={d.id} />
                           <Button size="sm" variant="outline" disabled={payrollChecks[d.id]?.busy} onClick={() => void checkPayslip(d)}>
@@ -306,7 +307,7 @@ export default function UsersKYC() {
                 </div>
               )}
               {hasRole("super_admin") && selected.kyc_status === "IN_REVIEW" && !documentsLoading && !documentError && <KycExceptionApproval userId={selected.user_id} onSaved={async()=>{setSelected(null);await load();}} />}
-              {canReview && selected.kyc_status === "IN_REVIEW" && (
+              {canReviewKyc && selected.kyc_status === "IN_REVIEW" && (
                 <>
                   <label htmlFor="review-reason">
                     Reason for correction (required when returning)
