@@ -25,7 +25,7 @@ type Handoff = {
 };
 export default function HandoffQueue() {
   const { hasRole } = useRBAC();
-  const canManage = hasRole("admin") || hasRole("super_admin");
+  const canManage = hasRole("admin") || hasRole("data_entry_team") || hasRole("super_admin");
   const [params, setParams] = useSearchParams();
   const [rows, setRows] = useState<Handoff[]>([]);
   const [loading, setLoading] = useState(true);
