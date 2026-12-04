@@ -66,6 +66,21 @@ AS $function$
     );
 $function$;
 
+CREATE OR REPLACE FUNCTION private.has_any_role(VARIADIC requested_roles text[])
+RETURNS boolean
+LANGUAGE sql
+STABLE
+SECURITY DEFINER
+SET search_path TO ''
+AS $function$
+  SELECT NOT private.has_conflicting_staff_roles((SELECT auth.uid()))
+    AND EXISTS (
+      SELECT 1 FROM public.user_roles
+      WHERE user_id = (SELECT auth.uid())
+        AND role::text = ANY(requested_roles)
+    );
+$function$;
+
 CREATE OR REPLACE FUNCTION private.enforce_staff_role_separation()
 RETURNS trigger
 LANGUAGE plpgsql
@@ -263,6 +278,8 @@ ALTER POLICY incidents_admin_select ON public.incidents
 ALTER POLICY incidents_admin_update ON public.incidents
   USING (private.has_role('super_admin'))
   WITH CHECK (private.has_role('super_admin'));
+ALTER POLICY incident_actions_admin_select ON public.incident_actions
+  USING (private.has_role('super_admin'));
 ALTER POLICY payroll_integrations_admin_read ON public.payroll_integrations
   USING (private.has_role('super_admin'));
 
