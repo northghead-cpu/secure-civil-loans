@@ -124,12 +124,12 @@ Deno.serve(async (req) => {
           .from("user_roles")
           .select("role")
           .eq("user_id", id)
-          .in("role", ["super_admin"])
-          .limit(1);
+          .in("role", ["admin", "data_entry_team", "super_admin", "compliance_team", "super_user"]);
         return { data: data as { role: string }[] | null, error };
       },
     },
     authHeader,
+    ["super_admin"],
   );
   if (authorization.status)
     return json({ error: authorization.code, code: authorization.code }, authorization.status);
