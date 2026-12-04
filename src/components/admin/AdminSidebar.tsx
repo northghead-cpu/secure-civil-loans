@@ -37,7 +37,7 @@ const menuGroups: MenuGroup[] = [
     { title: "Customer Data Sheet", url: "/admin/financials/customer-data-sheet", icon: Sheet, requiredPermission: "canExportCustomerData" },
   ] },
   { label: "Operations", items: [
-    { title: "Support Desk", url: "/admin/support", icon: MessageCircle, requiredPermission: "canViewLoanApplications" },
+    { title: "Support Desk", url: "/admin/support", icon: MessageCircle, requiredPermission: "canEditLoanApplications" },
     { title: "Incident Center", url: "/admin/incidents", icon: AlertOctagon, requiredPermission: "canManageUsers" },
   ] },
   { label: "Compliance", items: [
