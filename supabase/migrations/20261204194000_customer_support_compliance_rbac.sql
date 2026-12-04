@@ -103,6 +103,7 @@ BEGIN
     FROM public.user_roles r
     WHERE r.user_id = NEW.user_id
       AND r.id IS DISTINCT FROM NEW.id
+      AND r.role::text IN ('super_admin','admin','data_entry_team','compliance_team','super_user')
       AND CASE r.role::text
         WHEN 'admin' THEN 'customer_support'
         WHEN 'data_entry_team' THEN 'customer_support'
