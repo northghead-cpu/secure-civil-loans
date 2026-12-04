@@ -44,6 +44,8 @@ jobs:
           node --test supabase/functions/marketplace-document-share/handler.test.mjs
       - name: Synthetic encrypted backup and recovery regressions
         run: node --test ops/kyc-security/*.test.mjs
+      - name: Customer Support and Compliance RBAC regression tests
+        run: node scripts/test-customer-support-compliance-rbac.mjs
       - name: Assessment authorization and request-security regressions
         run: |
           node scripts/test-assessment-remediation.mjs
