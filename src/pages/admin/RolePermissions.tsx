@@ -30,7 +30,7 @@ const permissionList = [
   { key: "canPerformCreditChecks", label: "Perform credit bureau checks", icon: FileCheck },
 ];
 
-const roles: AppRole[] = ["super_admin", "admin", "super_user", "compliance_team", "data_entry_team"];
+const roles: AppRole[] = ["super_admin", "admin", "compliance_team"];
 const roleBadgeColors: Record<string, string> = {
   super_admin: "bg-destructive/10 text-destructive border-destructive/20",
   admin: "bg-primary/10 text-primary border-primary/20",
@@ -46,7 +46,7 @@ const RolePermissions = () => (
       title="Role permissions across the full admin operating surface"
       description="This matrix is generated from the same RBAC permission definitions that protect the admin routes and actions, so it cannot silently drift from runtime authorization."
       stats={[
-        { label: "Roles mapped", value: roles.length.toString(), meta: "Active admin-facing role types" },
+        { label: "Roles mapped", value: roles.length.toString(), meta: "Active staff role types" },
         { label: "Permissions tracked", value: permissionList.length.toString(), meta: "Runtime capabilities and legacy permissions" },
       ]}
     />
