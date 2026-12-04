@@ -106,7 +106,7 @@ Deno.serve(async (req: Request) => {
     },
     rolesForUser: async (id) => {
       const { data, error } = await asUser.from("user_roles").select("role")
-        .eq("user_id", id).in("role", ["admin", "super_admin"]).limit(1);
+        .eq("user_id", id).in("role", ["admin", "data_entry_team", "super_admin"]).limit(1);
       return { data: data as { role: string }[] | null, error };
     },
   }, authHeader);
@@ -125,7 +125,7 @@ Deno.serve(async (req: Request) => {
     .from("user_roles")
     .select("role")
     .eq("user_id", authData.user.id)
-    .in("role", ["admin", "super_admin"]);
+    .in("role", ["admin", "data_entry_team", "super_admin"]);
   if (roleError) {
     console.error("[send-handshake-referral] role lookup failed", roleError.code ?? "UNKNOWN");
     return json(500, { error: "ROLE_LOOKUP_FAILED" }, cors);
@@ -314,7 +314,7 @@ Deno.serve(async (req: Request) => {
 
   await admin.from("audit_logs").insert({
     user_id: authData.user.id,
-    role: roleRows.some((r: { role: string }) => r.role === "super_admin") ? "super_admin" : "admin",
+    role: roleRows.some((r: { role: string }) => r.role === "super_admin") ? "super_admin" : roleRows.some((r: { role: string }) => r.role === "admin") ? "admin" : "data_entry_team",
     action_performed: "handshake_referral_accepted",
     record_id: handoff.id,
     table_name: "application_handoffs",
