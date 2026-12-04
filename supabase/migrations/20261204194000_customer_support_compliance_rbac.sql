@@ -2,6 +2,110 @@ BEGIN;
 SET LOCAL lock_timeout = '5s';
 SET LOCAL statement_timeout = '60s';
 
+-- A user may hold one staff function at a time. The two legacy Customer
+-- Support assignments are treated as the same function. Existing conflicting
+-- assignments fail closed until a Super Admin resolves them.
+CREATE OR REPLACE FUNCTION private.has_conflicting_staff_roles(_user_id uuid)
+RETURNS boolean
+LANGUAGE sql
+STABLE
+SECURITY DEFINER
+SET search_path TO ''
+AS $function$
+  WITH role_groups AS (
+    SELECT
+      bool_or(role::text IN ('admin','data_entry_team')) AS customer_support,
+      bool_or(role::text = 'compliance_team') AS compliance,
+      bool_or(role::text = 'super_admin') AS super_admin,
+      bool_or(role::text = 'super_user') AS legacy_super_user
+    FROM public.user_roles
+    WHERE user_id = _user_id
+  )
+  SELECT
+    (CASE WHEN COALESCE(customer_support,false) THEN 1 ELSE 0 END
+     + CASE WHEN COALESCE(compliance,false) THEN 1 ELSE 0 END
+     + CASE WHEN COALESCE(super_admin,false) THEN 1 ELSE 0 END
+     + CASE WHEN COALESCE(legacy_super_user,false) THEN 1 ELSE 0 END) > 1
+  FROM role_groups;
+$function$;
+REVOKE ALL ON FUNCTION private.has_conflicting_staff_roles(uuid) FROM PUBLIC, anon, authenticated;
+
+CREATE OR REPLACE FUNCTION private.has_role(required_role text)
+RETURNS boolean
+LANGUAGE sql
+STABLE
+SECURITY DEFINER
+SET search_path TO ''
+AS $function$
+  SELECT NOT private.has_conflicting_staff_roles((SELECT auth.uid()))
+    AND EXISTS (
+      SELECT 1
+      FROM public.user_roles r
+      JOIN public.profiles p ON p.user_id = r.user_id
+      WHERE r.user_id = (SELECT auth.uid())
+        AND r.role::text = required_role
+        AND p.account_status = 'active'
+    );
+$function$;
+
+CREATE OR REPLACE FUNCTION private.has_role(_user_id uuid, _role public.app_role)
+RETURNS boolean
+LANGUAGE sql
+STABLE
+SECURITY DEFINER
+SET search_path TO ''
+AS $function$
+  SELECT NOT private.has_conflicting_staff_roles(_user_id)
+    AND EXISTS (
+      SELECT 1
+      FROM public.user_roles r
+      JOIN public.profiles p ON p.user_id = r.user_id
+      WHERE r.user_id = _user_id
+        AND r.role = _role
+        AND p.account_status = 'active'
+    );
+$function$;
+
+CREATE OR REPLACE FUNCTION private.enforce_staff_role_separation()
+RETURNS trigger
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path TO ''
+AS $function$
+DECLARE
+  v_new_group text;
+BEGIN
+  v_new_group := CASE NEW.role::text
+    WHEN 'admin' THEN 'customer_support'
+    WHEN 'data_entry_team' THEN 'customer_support'
+    WHEN 'user' THEN NULL
+    ELSE NEW.role::text
+  END;
+  IF v_new_group IS NULL THEN RETURN NEW; END IF;
+
+  IF EXISTS (
+    SELECT 1
+    FROM public.user_roles r
+    WHERE r.user_id = NEW.user_id
+      AND r.id IS DISTINCT FROM NEW.id
+      AND CASE r.role::text
+        WHEN 'admin' THEN 'customer_support'
+        WHEN 'data_entry_team' THEN 'customer_support'
+        WHEN 'user' THEN NULL
+        ELSE r.role::text
+      END IS DISTINCT FROM v_new_group
+  ) THEN
+    RAISE EXCEPTION 'Staff accounts may hold only one operational role. Remove the existing staff role before assigning another.';
+  END IF;
+  RETURN NEW;
+END;
+$function$;
+REVOKE ALL ON FUNCTION private.enforce_staff_role_separation() FROM PUBLIC, anon, authenticated;
+DROP TRIGGER IF EXISTS enforce_staff_role_separation ON public.user_roles;
+CREATE TRIGGER enforce_staff_role_separation
+  BEFORE INSERT OR UPDATE ON public.user_roles
+  FOR EACH ROW EXECUTE FUNCTION private.enforce_staff_role_separation();
+
 -- User and role administration is reserved for active Super Administrators.
 -- Keep the restrictive active-account, interactive-session and MFA policies.
 DROP POLICY IF EXISTS "Admins can insert roles" ON public.user_roles;
