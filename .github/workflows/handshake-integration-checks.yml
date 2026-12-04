@@ -22,6 +22,10 @@ jobs:
           cache: npm
       - name: Install dependencies (validate package.json while lockfile reconciliation is pending)
         run: npm install --no-audit --no-fund
+      - name: Customer Support and Compliance RBAC migration regressions
+        run: node scripts/test-customer-support-compliance-rbac.mjs
+      - name: Handshake referral security regressions
+        run: node scripts/test-referral-security.mjs
       - name: Production build
         run: npm run build
       - name: Unit tests
