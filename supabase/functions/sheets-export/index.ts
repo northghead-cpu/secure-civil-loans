@@ -124,7 +124,7 @@ Deno.serve(async (req) => {
           .from("user_roles")
           .select("role")
           .eq("user_id", id)
-          .in("role", ["admin", "super_admin"])
+          .in("role", ["super_admin"])
           .limit(1);
         return { data: data as { role: string }[] | null, error };
       },
