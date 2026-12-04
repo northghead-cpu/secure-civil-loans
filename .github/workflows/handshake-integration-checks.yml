@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - feat/handshake-api-integration
+      - rbac-operational-roles
   pull_request:
     branches:
       - main
