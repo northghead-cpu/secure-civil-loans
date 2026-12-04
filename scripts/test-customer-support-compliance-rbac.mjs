@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 
 const db = new PGlite();
 const ids = {
-  support: "11111111-1111-4111-8111-111111111111", compliance: "22222222-2222-4222-8222-222222222222", conflict: "33333333-3333-4333-8333-333333333333",
+  support: "11111111-1111-4111-8111-111111111111", compliance: "22222222-2222-4222-8222-222222222222", conflict: "33333333-3333-4333-8333-333333333333", dualAssign: "99999999-9999-4999-8999-999999999999",
   superAdmin: "44444444-4444-4444-8444-444444444444", borrower: "55555555-5555-4555-8555-555555555555", review: "66666666-6666-4666-8666-666666666666",
   handoffBorrower: "77777777-7777-4777-8777-777777777777", handoff: "88888888-8888-4888-8888-888888888888",
 };
@@ -138,27 +138,36 @@ try {
       ('44444444-4444-4444-8444-444444444444','active','COMPLETED','Super Admin','Employer','SA01',9000),
       ('55555555-5555-4555-8555-555555555555','active','COMPLETED','Borrower','Employer','BOR01',4000),
       ('66666666-6666-4666-8666-666666666666','active','IN_REVIEW','Review Borrower','Employer','REV01',4500),
-      ('77777777-7777-4777-8777-777777777777','active','IN_REVIEW','Handoff Borrower','Employer','HOF01',4500);
+      ('77777777-7777-4777-8777-777777777777','active','IN_REVIEW','Handoff Borrower','Employer','HOF01',4500),
+      ('99999999-9999-4999-8999-999999999999','active','IN_REVIEW','Dual Role Staff','Employer','DUAL01',5000);
     INSERT INTO public.user_roles(user_id,role) VALUES
       ('11111111-1111-4111-8111-111111111111','admin'),('11111111-1111-4111-8111-111111111111','data_entry_team'),
       ('22222222-2222-4222-8222-222222222222','compliance_team'),
       ('33333333-3333-4333-8333-333333333333','data_entry_team'),('33333333-3333-4333-8333-333333333333','compliance_team'),
       ('44444444-4444-4444-8444-444444444444','super_admin'),('55555555-5555-4555-8555-555555555555','user'),
-      ('66666666-6666-4666-8666-666666666666','user'),('77777777-7777-4777-8777-777777777777','user');
+      ('66666666-6666-4666-8666-666666666666','user'),('77777777-7777-4777-8777-777777777777','user'),
+      ('99999999-9999-4999-8999-999999999999','data_entry_team');
   `);
 
   await db.exec(await readFile(new URL("../supabase/migrations/20261204194000_customer_support_compliance_rbac.sql", import.meta.url), "utf8"));
+  await db.exec(await readFile(new URL("../supabase/migrations/20261205000000_allow_dual_customer_support_compliance_roles.sql", import.meta.url), "utf8"));
   await db.query("select set_config('test.uid',$1,false),set_config('test.aal','aal2',false)", [ids.support]);
   const supportRoles = (await db.query("select private.has_role('admin') a, private.has_role('data_entry_team') d, private.has_role('compliance_team') c")).rows[0];
   pass("legacy admin + data-entry assignments resolve to Customer Support", supportRoles.a && supportRoles.d && !supportRoles.c);
 
   await db.query("select set_config('test.uid',$1,false)", [ids.conflict]);
-  pass("existing Customer Support + Compliance assignment fails closed",
-    !(await db.query("select private.has_role('data_entry_team')")).rows[0].has_role
-    && !(await db.query("select private.has_role('compliance_team')")).rows[0].has_role);
+  pass("existing Customer Support + Compliance assignment grants both role checks",
+    (await db.query("select private.has_role('data_entry_team')")).rows[0].has_role
+    && (await db.query("select private.has_role('compliance_team')")).rows[0].has_role);
+
+  await db.query("insert into public.user_roles(user_id,role) values ($1,'compliance_team')", [ids.dualAssign]);
+  await db.query("select set_config('test.uid',$1,false)", [ids.dualAssign]);
+  const dualRoleChecks = (await db.query("select private.has_role('data_entry_team') as support, private.has_role('compliance_team') as compliance")).rows[0];
+  pass("database trigger permits a staff member to be assigned both operational roles",
+    dualRoleChecks.support && dualRoleChecks.compliance);
   await rejects("new cross-functional staff-role assignment is rejected",
     () => db.query("insert into public.user_roles(user_id,role) values ($1,'super_admin')", [ids.support]),
-    /only one operational role/);
+    /Super Admin roles cannot be combined/);
 
   await db.query("select set_config('test.uid',$1,false)", [ids.support]);
   await db.query("update public.profiles set employer='Updated Employer', salary=5500 where user_id=$1", [ids.support]);
