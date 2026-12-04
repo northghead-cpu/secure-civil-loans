@@ -14,12 +14,12 @@ import { CosmicParallaxBg } from "../ui/parallax-cosmic-background";
 // every admin table and via role checks inside edge functions (e.g.
 // process-loan). A user who bypasses this client guard via devtools will
 // still receive no data from the backend.
-const ADMIN_ROLES: AppRole[] = ["admin", "super_admin", "super_user", "compliance_team", "data_entry_team"];
+const ADMIN_ROLES: AppRole[] = ["admin", "super_admin", "compliance_team", "data_entry_team"];
 
 const AdminContent = () => {
   const navigate = useNavigate();
   const { user, loading: authLoading } = useAuth();
-  const { roles, loading: rbacLoading, highestRole } = useRBAC();
+  const { roles, permissions, loading: rbacLoading, highestRole } = useRBAC();
   const [checked, setChecked] = useState(false);
 
   useEffect(() => {
@@ -28,14 +28,14 @@ const AdminContent = () => {
       navigate("/login");
       return;
     }
-    const hasAdminRole = roles.some((r) => ADMIN_ROLES.includes(r));
+    const hasAdminRole = roles.some((r) => ADMIN_ROLES.includes(r)) && permissions.canViewProfiles;
     if (!hasAdminRole) {
       toast.error("Access denied — you don't have admin privileges");
       navigate("/");
       return;
     }
     setChecked(true);
-  }, [user, authLoading, rbacLoading, roles, navigate]);
+  }, [user, authLoading, rbacLoading, roles, permissions.canViewProfiles, navigate]);
 
   if (authLoading || rbacLoading || !checked) {
     return (
