@@ -147,6 +147,20 @@ Deno.serve(async (req: Request) => {
     return json(500, { error: "HANDOFF_LOOKUP_FAILED" }, cors);
   }
   if (!handoff) return json(404, { error: "HANDOFF_NOT_FOUND" }, cors);
+
+  // Lender submission is permitted only after an independent KYC clearance.
+  const { data: applicantProfile, error: applicantProfileError } = await admin
+    .from("profiles")
+    .select("kyc_status")
+    .eq("user_id", handoff.user_id)
+    .maybeSingle();
+  if (applicantProfileError) {
+    console.error("[send-handshake-referral] failed to verify applicant clearance", applicantProfileError.code ?? "UNKNOWN");
+    return json(500, { error: "KYC_CLEARANCE_LOOKUP_FAILED" }, cors);
+  }
+  if (!applicantProfile || !["COMPLETED", "VERIFIED"].includes(String(applicantProfile.kyc_status ?? "").toUpperCase())) {
+    return json(409, { error: "COMPLIANCE_CLEARANCE_REQUIRED" }, cors);
+  }
   if (!["authorized", "preparing", "sent_to_lender"].includes(handoff.status) || !handoff.authorized_at ||
       !handoff.authorization_signature || !handoff.authorization_version) {
     return json(409, { error: "HANDOFF_NOT_AUTHORIZED" }, cors);
