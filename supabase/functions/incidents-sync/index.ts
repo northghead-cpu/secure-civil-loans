@@ -1,6 +1,6 @@
 /**
  * incidents-sync — pulls open reports from GitHub, Sentry and Aikido into public.incidents.
- * Admin / super_admin with aal2 only. Provider credentials stay server-side.
+ * Super Admin with aal2 only. Provider credentials stay server-side.
  * Idempotent: record_external_incident dedupes on (source, external id).
  */
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.50.0";
