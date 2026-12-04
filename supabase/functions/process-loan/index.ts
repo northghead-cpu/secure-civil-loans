@@ -80,7 +80,7 @@ Deno.serve(async (req) => {
       },
       rolesForUser: async (id) => {
         const { data, error } = await asUser.from("user_roles").select("role")
-          .eq("user_id", id).in("role", ["admin", "super_admin"]).limit(1);
+          .eq("user_id", id).in("role", ["super_admin"]).limit(1);
         return { data: data as { role: string }[] | null, error };
       },
     }, authHeader);
