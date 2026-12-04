@@ -108,13 +108,32 @@ describe("privileged Edge authorization", () => {
       ),
     ).toEqual({ status: 403, code: "ACCOUNT_SUSPENDED" });
   });
-  it("allows verified AAL2 administrators, including accounts with both roles", async () => {
+  it("rejects cross-functional staff roles even with MFA", async () => {
     expect(
       await requirePrivilegedMfa(
-        client({ roles: ["admin", "super_admin"] }),
+        client({ roles: ["data_entry_team", "compliance_team"] }),
         bearer({ sub: userId, aal: "aal2" }),
+        ["admin", "data_entry_team", "super_admin", "compliance_team"],
+      ),
+    ).toEqual({ status: 403, code: "ROLE_CONFLICT" });
+  });
+  it("treats the two legacy Customer Support assignments as one role", async () => {
+    expect(
+      await requirePrivilegedMfa(
+        client({ roles: ["admin", "data_entry_team"] }),
+        bearer({ sub: userId, aal: "aal2" }),
+        ["admin", "data_entry_team", "super_admin"],
       ),
     ).toEqual({ userId, role: "admin" });
+  });
+  it("requires the caller's role to be explicitly allowed for the endpoint", async () => {
+    expect(
+      await requirePrivilegedMfa(
+        client({ roles: ["admin"] }),
+        bearer({ sub: userId, aal: "aal2" }),
+        ["super_admin"],
+      ),
+    ).toEqual({ status: 403, code: "FORBIDDEN" });
   });
   it("fails closed on Auth transport errors", async () => {
     const db = client();
