@@ -4,6 +4,7 @@ import { useRBAC } from "@/hooks/useRBAC";
 export type AdminCapability =
   | "canViewProfiles"
   | "canViewLoanApplications"
+  | "canEditLoanApplications"
   | "canViewAuditLogs"
   | "canManageUsers"
   | "canManageLenderProducts"
