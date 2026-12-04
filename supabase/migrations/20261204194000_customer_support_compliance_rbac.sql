@@ -352,7 +352,7 @@ BEGIN
   NEW.phone_verified := OLD.phone_verified;
   NEW.account_status := OLD.account_status;
 
-  IF (private.has_role('admin') OR private.has_role('data_entry_team'))
+  IF (private.has_role('admin') OR private.has_role('data_entry_team') OR auth.uid() = OLD.user_id)
     AND upper(COALESCE(OLD.kyc_status,'')) IN ('VERIFIED','COMPLETED')
     AND v_material_change THEN
     NEW.kyc_status := 'IN_REVIEW';
@@ -416,6 +416,13 @@ BEGIN
     RAISE EXCEPTION 'Authorized MFA Customer Support session required';
   END IF;
   SELECT * INTO STRICT v_handoff FROM public.application_handoffs WHERE id = _id FOR UPDATE;
+  IF NOT EXISTS (
+    SELECT 1 FROM public.profiles p
+    WHERE p.user_id = v_handoff.user_id
+      AND upper(COALESCE(p.kyc_status,'')) IN ('COMPLETED','VERIFIED')
+  ) THEN
+    RAISE EXCEPTION 'Compliance clearance required before lender handoff';
+  END IF;
   IF NOT ((_status = 'preparing' AND v_handoff.status = 'authorized')
       OR (_status = 'sent_to_lender' AND v_handoff.status = 'preparing')) THEN
     RAISE EXCEPTION 'Invalid handoff transition';
