@@ -88,6 +88,22 @@ try {
     CREATE POLICY "Admins can delete roles" ON public.user_roles FOR DELETE TO authenticated USING (true);
     CREATE POLICY roles_admin_only ON public.user_roles FOR SELECT TO authenticated USING (true);
     CREATE POLICY user_roles_read_self ON public.user_roles FOR SELECT TO authenticated USING (true);
+    -- Model the live restrictive guards that must remain in force.
+    CREATE POLICY roles_active_writer ON public.user_roles AS RESTRICTIVE FOR ALL TO authenticated
+      USING (user_id = auth.uid() OR private.is_account_active())
+      WITH CHECK (private.is_account_active());
+    CREATE POLICY "Privileged MFA required for role reads except own bootstrap row" ON public.user_roles AS RESTRICTIVE FOR SELECT TO authenticated
+      USING (NOT private.is_privileged_role(auth.uid()) OR auth.jwt()->>'aal' = 'aal2' OR user_id = auth.uid());
+    CREATE POLICY "Privileged sessions require MFA for role inserts" ON public.user_roles AS RESTRICTIVE FOR INSERT TO authenticated
+      WITH CHECK (NOT private.is_privileged_role(auth.uid()) OR auth.jwt()->>'aal' = 'aal2');
+    CREATE POLICY "Privileged sessions require MFA for role updates" ON public.user_roles AS RESTRICTIVE FOR UPDATE TO authenticated
+      USING (NOT private.is_privileged_role(auth.uid()) OR auth.jwt()->>'aal' = 'aal2')
+      WITH CHECK (NOT private.is_privileged_role(auth.uid()) OR auth.jwt()->>'aal' = 'aal2');
+    CREATE POLICY "Privileged sessions require MFA for role deletes" ON public.user_roles AS RESTRICTIVE FOR DELETE TO authenticated
+      USING (NOT private.is_privileged_role(auth.uid()) OR auth.jwt()->>'aal' = 'aal2');
+    CREATE POLICY interactive_insert ON public.user_roles AS RESTRICTIVE FOR INSERT TO authenticated WITH CHECK (private.is_interactive_session());
+    CREATE POLICY interactive_update ON public.user_roles AS RESTRICTIVE FOR UPDATE TO authenticated USING (private.is_interactive_session()) WITH CHECK (private.is_interactive_session());
+    CREATE POLICY interactive_delete ON public.user_roles AS RESTRICTIVE FOR DELETE TO authenticated USING (private.is_interactive_session());
     CREATE POLICY profiles_update_authority ON public.profiles AS RESTRICTIVE FOR UPDATE TO authenticated USING (true) WITH CHECK (true);
     CREATE POLICY profiles_update_policy ON public.profiles FOR UPDATE TO authenticated USING (true) WITH CHECK (true);
     CREATE POLICY loan_applications_select_own_or_staff ON public.loan_applications FOR SELECT TO authenticated USING (true);
@@ -188,6 +204,34 @@ try {
   await db.query("select private.advance_application_handoff($1,'preparing',null)", [ids.handoff]);
   pass("Customer Support can advance an authorised handoff after Compliance clearance",
     (await db.query("select status from public.application_handoffs where id=$1", [ids.handoff])).rows[0].status === "preparing");
+
+
+  const rolePolicies = (await db.query("select policyname, permissive, cmd, qual, with_check from pg_policies where schemaname='public' and tablename='user_roles'")).rows;
+  const rolePolicy = (name, cmd) => rolePolicies.find((p) => p.policyname === name && p.cmd === cmd);
+  pass("legacy broad role-management policies are removed",
+    !rolePolicies.some((p) => ["Admins can insert roles", "Admins can update roles", "Admins can delete roles", "roles_admin_only", "roles_admin_write"].includes(p.policyname)));
+  pass("role reads are limited to self or Super Admin",
+    Boolean(rolePolicy("user_roles_read_self_or_super_admin", "SELECT"))
+      && rolePolicy("user_roles_read_self_or_super_admin", "SELECT").qual.includes("auth.uid")
+      && rolePolicy("user_roles_read_self_or_super_admin", "SELECT").qual.includes("super_admin"));
+  pass("role writes require Super Admin and AAL2",
+    ["INSERT", "UPDATE", "DELETE"].every((cmd) => {
+      const p = rolePolicy("user_roles_super_admin_" + cmd.toLowerCase(), cmd);
+      return Boolean(p) && (p.qual ?? p.with_check ?? "").includes("super_admin")
+        && (p.qual ?? p.with_check ?? "").includes("aal2");
+    }));
+  pass("live restrictive active-account, MFA and interactive-session guards are retained",
+    rolePolicies.some((p) => p.policyname === "roles_active_writer" && p.permissive === "RESTRICTIVE" && p.cmd === "ALL")
+      && rolePolicies.some((p) => p.policyname === "Privileged sessions require MFA for role inserts" && p.permissive === "RESTRICTIVE")
+      && rolePolicies.some((p) => p.policyname === "interactive_insert" && p.permissive === "RESTRICTIVE"));
+
+  const referralSource = await readFile(new URL("../supabase/functions/send-handshake-referral/index.ts", import.meta.url), "utf8");
+  pass("Handshake referral permits Customer Support while retaining privileged MFA",
+    referralSource.includes('.in("role", ["admin", "data_entry_team", "super_admin", "compliance_team", "super_user"])')
+      && referralSource.includes('authHeader, ["admin", "data_entry_team", "super_admin"]')
+      && referralSource.includes('.in("role", ["admin", "data_entry_team", "super_admin"])')
+      && referralSource.includes("requirePrivilegedMfa")
+      && referralSource.includes("COMPLIANCE_CLEARANCE_REQUIRED"));
 
   const auditPolicy = (await db.query("select qual from pg_policies where schemaname='public' and tablename='audit_logs' and policyname='audit_compliance_super_admin_read'")).rows[0].qual;
   pass("audit log read policy excludes Customer Support", auditPolicy.includes("compliance_team") && auditPolicy.includes("super_admin") && !auditPolicy.includes("'admin'"));
