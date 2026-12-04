@@ -113,7 +113,7 @@ export const ROLE_PERMISSIONS: Record<AppRole, RBACPermissions> = {
 };
 
 // Fields that data_entry_team can edit
-export const DATA_ENTRY_EDITABLE_FIELDS = ["full_name", "nrc_number"];
+export const DATA_ENTRY_EDITABLE_FIELDS = ["full_name", "nrc_number", "employer", "employee_number", "salary"];
 
 // Fields that super_user can edit on profiles
 export const SUPER_USER_PROFILE_FIELDS = [
