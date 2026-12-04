@@ -106,10 +106,10 @@ Deno.serve(async (req: Request) => {
     },
     rolesForUser: async (id) => {
       const { data, error } = await asUser.from("user_roles").select("role")
-        .eq("user_id", id).in("role", ["admin", "data_entry_team", "super_admin"]).limit(1);
+        .eq("user_id", id).in("role", ["admin", "data_entry_team", "super_admin", "compliance_team", "super_user"]);
       return { data: data as { role: string }[] | null, error };
     },
-  }, authHeader);
+  }, authHeader, ["admin", "data_entry_team", "super_admin"]);
   if (authorization.status) {
     console.warn(JSON.stringify({ event: "referral.access_denied", request_id: requestId, code: authorization.code }));
     return json(authorization.status, { error: authorization.code }, cors);
