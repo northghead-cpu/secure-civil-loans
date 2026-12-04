@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { ROLE_LABELS, ROLE_PERMISSIONS } from "@/hooks/useRBAC";
+import { mergePermissions, ROLE_LABELS, ROLE_PERMISSIONS } from "@/hooks/useRBAC";
 
 describe("staff RBAC operating model", () => {
   it("limits user and role administration to Super Administrators", () => {
@@ -22,6 +22,15 @@ describe("staff RBAC operating model", () => {
     expect(ROLE_PERMISSIONS.admin.canApproveChanges).toBe(false);
     expect(ROLE_PERMISSIONS.admin.canManageLenderProducts).toBe(false);
     expect(ROLE_PERMISSIONS.admin.canViewFinancials).toBe(false);
+  });
+
+
+  it("treats legacy Customer Support aliases as one role and fails closed on cross-functional combinations", () => {
+    expect(mergePermissions(["admin", "data_entry_team"]).canEditLoanApplications).toBe(true);
+    const conflicting = mergePermissions(["data_entry_team", "compliance_team"]);
+    expect(conflicting.canViewLoanApplications).toBe(false);
+    expect(conflicting.canApproveChanges).toBe(false);
+    expect(conflicting.canManageUsers).toBe(false);
   });
 
   it("keeps KYC decisions and audit review with Compliance", () => {
