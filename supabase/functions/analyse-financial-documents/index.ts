@@ -19,7 +19,40 @@ const hex = (b: ArrayBuffer) =>
 
 const PARSER_VERSION = "unpdf-2.2.1+payroll-layout-v1";
 const CALCULATION_VERSION = "analysis-mjs-v1";
-const sourceEvidence = (documents: Array<Record<string, any>>) =>
+const captureSourceMetadata = async (
+  db: ReturnType<typeof createClient>,
+  documents: Array<Record<string, any>>,
+) => {
+  const byId = new Map<string, Record<string, any>>();
+  const folders = new Map<string, Array<{ id: string; name: string }>>();
+  for (const document of documents) {
+    const slash = document.storage_path.lastIndexOf("/");
+    const folder = document.storage_path.slice(0, slash);
+    const name = document.storage_path.slice(slash + 1);
+    if (!folder || !name) throw Error("DOCUMENT_PATH_BINDING_FAILED");
+    const entries = folders.get(folder) ?? [];
+    entries.push({ id: document.id, name });
+    folders.set(folder, entries);
+  }
+  for (const [folder, expected] of folders) {
+    const { data, error } = await db.storage
+      .from("kyc-documents")
+      .list(folder, { limit: 1000 });
+    if (error || !Array.isArray(data))
+      throw Error("DOCUMENT_METADATA_UNAVAILABLE");
+    for (const item of expected) {
+      const object = data.find((candidate) => candidate.name === item.name);
+      if (!object?.id || !object.updated_at)
+        throw Error("DOCUMENT_METADATA_UNAVAILABLE");
+      byId.set(item.id, {
+        storage_object_id: object.id,
+        storage_object_version: object.updated_at,
+      });
+    }
+  }
+  return byId;
+};
+const historyEvidence = (documents: Array<Record<string, any>>) =>
   documents.map((document) => ({
     document_id: document.id,
     storage_object_id: document.source.storage_object_id,
@@ -29,17 +62,14 @@ const sourceEvidence = (documents: Array<Record<string, any>>) =>
     pay_period: document.period,
     validation_status: document.validation_status,
   })).sort((a, b) => a.document_id.localeCompare(b.document_id));
-const persistAssessment = async (
-  db: ReturnType<typeof createClient>,
-  job: Record<string, any>,
+const historyEntry = (
   kind: "customer_preview" | "lender_handoff",
   handoffId: string | null,
   analysis: Record<string, any>,
   documents: Array<Record<string, any>>,
-  proposedInstalment: number | null = null,
-  termMonths: number | null = null,
+  options: { proposedInstalment?: number | null; termMonths?: number | null } = {},
 ) => {
-  const reviewPending = Boolean(analysis.documentReviewPending);
+  const preliminary = Boolean(analysis.documentReviewPending);
   const summary = {
     status: analysis.status,
     period: analysis.period ?? null,
@@ -53,29 +83,26 @@ const persistAssessment = async (
     dtiBasis: analysis.dtiBasis ?? null,
     extractionQualityPercent: analysis.extractionQualityPercent ?? null,
     issues: Array.isArray(analysis.issues) ? analysis.issues : [],
-    documentReviewPending: reviewPending,
+    documentReviewPending: preliminary,
     notACreditDecision: true,
     ...(kind === "lender_handoff" ? {
-      proposedInstalment,
-      termMonths,
+      proposedInstalment: options.proposedInstalment ?? null,
+      termMonths: options.termMonths ?? null,
       bankSummary: analysis.bankSummary ?? null,
     } : {}),
   };
-  const { data, error } = await db.rpc("record_financial_assessment", {
-    p_user_id: job.user_id,
-    p_generation: job.generation,
-    p_lease: job.lease_token,
-    p_assessment_kind: kind,
-    p_application_handoff_id: handoffId,
-    p_status: kind === "customer_preview" && reviewPending ? "preliminary" : analysis.status,
-    p_parser_version: PARSER_VERSION,
-    p_calculation_version: CALCULATION_VERSION,
-    p_is_preliminary: reviewPending,
-    p_result_summary: summary,
-    p_evidence: sourceEvidence(documents),
-  });
-  if (error || !data) throw Error("ASSESSMENT_HISTORY_PERSIST_FAILED");
-  return data as string;
+  return {
+    kind,
+    handoffId,
+    status: kind === "customer_preview" && preliminary
+      ? "preliminary"
+      : analysis.status,
+    parserVersion: PARSER_VERSION,
+    calculationVersion: CALCULATION_VERSION,
+    isPreliminary: preliminary,
+    summary,
+    evidence: historyEvidence(documents),
+  };
 };
 Deno.serve(async (req: Request) => {
   if (req.method !== "POST") return json(405, { error: "METHOD_NOT_ALLOWED" });
@@ -132,28 +159,14 @@ Deno.serve(async (req: Request) => {
         [...previewSources, ...verifiedSources].map((d) => [d.id, d]),
       ).values(),
     ];
-    const preparedSources = await db.rpc("prepare_financial_assessment_sources", {
-      p_user_id: job.user_id,
-      p_generation: job.generation,
-      p_lease: job.lease_token,
-      p_document_ids: sources.map((d) => d.id),
-    });
-    if (preparedSources.error || !Array.isArray(preparedSources.data))
-      throw Error("ASSESSMENT_SOURCES_UNAVAILABLE");
-    const sourceById = new Map(
-      (preparedSources.data as Array<Record<string, any>>).map((source) => [
-        source.document_id,
-        source,
-      ]),
-    );
+    const sourceById = await captureSourceMetadata(db, sources);
     if (sourceById.size !== sources.length)
-      throw Error("ASSESSMENT_SOURCES_UNAVAILABLE");
+      throw Error("DOCUMENT_METADATA_UNAVAILABLE");
     for (const d of sources) {
       const source = sourceById.get(d.id);
       if (
         !d.storage_path?.startsWith(job.user_id + "/") ||
-        !source ||
-        source.storage_path !== d.storage_path
+        !source
       )
         throw Error("DOCUMENT_PATH_BINDING_FAILED");
       const download = await db.storage
@@ -228,14 +241,9 @@ Deno.serve(async (req: Request) => {
       sourceGeneration: job.generation,
       analysedAt: new Date().toISOString(),
     };
-    await persistAssessment(
-      db,
-      job,
-      "customer_preview",
-      null,
-      result,
-      previewDocs,
-    );
+    const historyAssessments = [
+      historyEntry("customer_preview", null, result, previewDocs),
+    ];
     for (const handoff of active) {
       if (
         p.data.account_status !== "active" ||
@@ -315,16 +323,16 @@ Deno.serve(async (req: Request) => {
         analysedAt: new Date().toISOString(),
         notACreditDecision: true,
       };
-      await persistAssessment(
-        db,
-        job,
+      historyAssessments.push(historyEntry(
         "lender_handoff",
         handoff.id,
         { ...parsed, documentReviewPending: false },
         verifiedDocs,
-        handoff.estimated_monthly_repayment,
-        handoff.term_months,
-      );
+        {
+          proposedInstalment: handoff.estimated_monthly_repayment,
+          termMonths: handoff.term_months,
+        },
+      ));
       const tenantMap = {
         ...JSON.parse(Deno.env.get("RIVERBANC_HANDSHAKE_TENANT_MAP") ?? "{}"),
         ...JSON.parse(Deno.env.get("FINANCIAL_ASSESSMENT_TENANT_MAP") ?? "{}"),
@@ -379,7 +387,10 @@ Deno.serve(async (req: Request) => {
       p_user_id: job.user_id,
       p_generation: job.generation,
       p_lease: job.lease_token,
-      p_result: result,
+      p_result: {
+        ...result,
+        assessmentHistory: { assessments: historyAssessments },
+      },
     });
     if (finish.error) throw Error("RESULT_PERSIST_FAILED");
     return json(200, {
