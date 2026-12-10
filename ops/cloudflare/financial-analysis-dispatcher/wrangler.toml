@@ -1,0 +1,12 @@
+name = "riverbanc-financial-analysis-dispatcher"
+main = "src/index.mjs"
+compatibility_date = "2026-12-10"
+
+[triggers]
+crons = ["* * * * *"]
+
+# Configure these as Worker secrets/variables in Cloudflare:
+# CRON_SECRET = the existing riverbanc_cron_secret value from Supabase Vault
+# SUPABASE_URL = https://zdpeaxkormwjrgllwalq.supabase.co
+#
+# Do not add a public route or custom domain. The Worker must be Cron-only.
