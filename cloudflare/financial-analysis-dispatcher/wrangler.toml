@@ -1,0 +1,12 @@
+name = "riverbanc-financial-analysis-dispatcher"
+main = "worker.js"
+compatibility_date = "2026-12-10"
+
+[triggers]
+crons = ["* * * * *"]
+
+[vars]
+SUPABASE_FUNCTION_URL = "https://zdpeaxkormwjrgllwalz.supabase.co/functions/v1/analyse-financial-documents"
+
+# Configure separately with: wrangler secret put RIVERBANC_CRON_SECRET
+# Never put the secret in this file or source control.
