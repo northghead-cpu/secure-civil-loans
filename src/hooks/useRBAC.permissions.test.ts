@@ -25,12 +25,23 @@ describe("staff RBAC operating model", () => {
   });
 
 
-  it("treats legacy Customer Support aliases as one role and fails closed on cross-functional combinations", () => {
+  it("allows the database-supported Customer Support and Compliance combination", () => {
     expect(mergePermissions(["admin", "data_entry_team"]).canEditLoanApplications).toBe(true);
-    const conflicting = mergePermissions(["data_entry_team", "compliance_team"]);
+    const combined = mergePermissions(["admin", "compliance_team"]);
+    expect(combined.canEditProfiles).toBe(true);
+    expect(combined.canUploadDocuments).toBe(true);
+    expect(combined.canApproveChanges).toBe(true);
+    expect(combined.canManageUsers).toBe(false);
+    expect(combined.canAssignRoles).toBe(false);
+    expect(mergePermissions(["data_entry_team", "compliance_team"]).canEditProfiles).toBe(true);
+  });
+
+  it("still fails closed when operational staff are combined with a privileged role", () => {
+    const conflicting = mergePermissions(["admin", "super_admin"]);
     expect(conflicting.canViewLoanApplications).toBe(false);
     expect(conflicting.canApproveChanges).toBe(false);
     expect(conflicting.canManageUsers).toBe(false);
+    expect(mergePermissions(["compliance_team", "super_user"]).canEditProfiles).toBe(false);
   });
 
   it("keeps KYC decisions and audit review with Compliance", () => {

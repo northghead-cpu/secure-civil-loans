@@ -40,7 +40,8 @@ type Document = {
   intake_source: string | null;
 };
 export default function UsersKYC() {
-  const { hasRole } = useRBAC();
+  const { hasRole, permissions } = useRBAC();
+  const canPerformIntake = permissions.canEditProfiles && permissions.canUploadDocuments;
   const canInspectDocuments = hasRole("admin") || hasRole("data_entry_team") || hasRole("compliance_team") || hasRole("super_admin");
   const canReviewKyc = hasRole("compliance_team") || hasRole("super_admin");
   const [profiles, setProfiles] = useState<Profile[]>([]);
@@ -190,7 +191,7 @@ export default function UsersKYC() {
         {error ? "Unavailable" : counts.verified} · Returned:{" "}
         {error ? "Unavailable" : counts.rejected}
       </p>
-      {hasRole("super_admin") && <AssistedKycIntake customers={profiles} onSaved={load} />}
+      {canPerformIntake && <AssistedKycIntake customers={profiles} onSaved={load} />}
       <Button variant="outline" disabled={loading} onClick={() => void load()}>
         Refresh
       </Button>

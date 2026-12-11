@@ -186,17 +186,16 @@ const ROLE_PRIORITY: AppRole[] = [
 ];
 
 export function mergePermissions(roles: AppRole[]): RBACPermissions {
-  // Customer Support's two legacy assignments are one operating role.
-  // Any cross-functional staff-role combination fails closed to prevent
-  // privilege accumulation (for example, Customer Support + Compliance).
+  // Match the database's operational-staff group: Customer Support and
+  // Compliance may coexist, but neither may accumulate privileged roles.
   const staffGroups = new Set(
     roles
       .map((role) => {
-        if (role === "admin" || role === "data_entry_team") return "customer_support";
+        if (role === "admin" || role === "data_entry_team" || role === "compliance_team") return "operational_staff";
         if (role === "user") return null;
         return role;
       })
-      .filter((role): role is string => role !== null),
+      .filter((role) => role !== null),
   );
   if (staffGroups.size > 1) return { ...defaultPermissions };
 
