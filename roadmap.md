@@ -8,3 +8,7 @@
 - [ ] Wire Resend / branded auth emails — blocked: needs a sending domain verified in Resend, plus Resend SMTP enabled in auth settings
 - [ ] Receipt emails — blocked: no confirmed-payment record or receipt function exists; needs the payment source of truth
 - [ ] Production redirects — blocked: riverbanc.co.zm must be attached and allow-listed
+
+- [ ] Staff KYC-to-loan workflow: preserve existing KYC intake permissions and add manual borrower/lender selection for staff with application-edit permission.
+- [ ] Staff loan workflow production verification — requires the Marketplace database functions and authorized staff sessions; do not grant roles by email.
+- [ ] Capture lender-specific verbal / phone consent with timestamp, staff attribution and confirmation; never manufacture a borrower signature.

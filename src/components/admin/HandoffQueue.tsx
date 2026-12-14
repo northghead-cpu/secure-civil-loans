@@ -22,10 +22,14 @@ type Handoff = {
   handshake_transfer_status: "pending" | "accepted" | null;
   handshake_transfer_last_attempt_at: string | null;
   handshake_transfer_last_error: string | null;
+  consent_method: string | null;
+  consented_at: string | null;
+  consent_recorded_by: string | null;
+  consent_notes: string | null;
 };
 export default function HandoffQueue() {
-  const { hasRole } = useRBAC();
-  const canManage = hasRole("admin") || hasRole("data_entry_team") || hasRole("super_admin");
+  const { permissions } = useRBAC();
+  const canManage = permissions.canViewLoanApplications && permissions.canEditLoanApplications;
   const [params, setParams] = useSearchParams();
   const [rows, setRows] = useState<Handoff[]>([]);
   const [loading, setLoading] = useState(true);
@@ -44,7 +48,7 @@ export default function HandoffQueue() {
           untypedDb
             .from("application_handoffs")
             .select(
-              "id,user_id,lender_name,status,requested_amount,created_at,authorization_text,delivery_reference,handshake_transfer_status,handshake_transfer_last_attempt_at,handshake_transfer_last_error",
+              "*",
             )
             .order("created_at", { ascending: false })
             .order("id")
@@ -180,6 +184,12 @@ export default function HandoffQueue() {
               {current.authorization_text.replace(/\\n/g, "\n")}
             </p>
             <p>Status: {handoffStatusLabel(current.status)}</p>
+            {current.consent_method && <div className="space-y-2 border-t border-border pt-3">
+              <h3 className="font-semibold">Staff-recorded borrower consent</h3>
+              <p className="text-sm">{current.consent_method === "phone" ? "Phone call" : "Verbal conversation"} · {current.consented_at ? new Date(current.consented_at).toLocaleString() : "Time unavailable"}</p>
+              <p className="text-sm break-words">Recorded by staff: {current.consent_recorded_by}</p>
+              <p className="text-sm whitespace-pre-wrap break-words">{current.consent_notes}</p>
+            </div>}
             <div className="rounded-md border p-4 space-y-2">
               <h3 className="font-semibold">Handshake referral transfer</h3>
               <p>Transfer status: {current.handshake_transfer_status === "accepted" ? "Accepted by Handshake" : "Pending / unconfirmed"}</p>
@@ -198,7 +208,7 @@ export default function HandoffQueue() {
             {canManage && current.status === "authorized" && (
               <Button
                 disabled={saving}
-                onClick={() => void advance("preparing")}
+                onClick={() => { if (window.confirm("Confirm that you have reviewed the borrower authorization and are ready to prepare this handoff.")) void advance("preparing"); }}
               >
                 Start preparing authorised handoff
               </Button>

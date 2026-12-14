@@ -1,26 +1,33 @@
 import { useState } from "react";
 import HandoffQueue from "@/components/admin/HandoffQueue";
 import LegacyApplications from "./LegacyApplications";
+import AssistedLoanApplication from "@/components/admin/AssistedLoanApplication";
+import { useRBAC } from "@/hooks/useRBAC";
+import { useSearchParams } from "react-router-dom";
 import { Button } from "@/components/ui/button";
 export default function UsersApplications() {
-  const [legacy, setLegacy] = useState(false);
+  const [view, setView] = useState<"current" | "legacy" | "manual">("current");
+  const { permissions } = useRBAC();
+  const [, setParams] = useSearchParams();
+  const canCreate = permissions.canViewLoanApplications && permissions.canEditLoanApplications;
   return (
     <main className="space-y-5">
       <div className="flex flex-wrap gap-3">
         <Button
-          variant={legacy ? "outline" : "default"}
-          onClick={() => setLegacy(false)}
+          variant={view === "current" ? "default" : "outline"}
+          onClick={() => setView("current")}
         >
           Current lender handoffs
         </Button>
         <Button
-          variant={legacy ? "default" : "outline"}
-          onClick={() => setLegacy(true)}
+          variant={view === "legacy" ? "default" : "outline"}
+          onClick={() => setView("legacy")}
         >
           Legacy application records
         </Button>
+        {canCreate && <Button variant={view === "manual" ? "default" : "outline"} onClick={() => setView("manual")}>Create borrower application</Button>}
       </div>
-      {legacy ? <LegacyApplications /> : <HandoffQueue />}
+      {view === "legacy" ? <LegacyApplications /> : view === "manual" && canCreate ? <AssistedLoanApplication onSaved={id => { setParams({ id }); setView("current"); }} /> : <HandoffQueue />}
     </main>
   );
 }
