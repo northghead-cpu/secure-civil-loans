@@ -7,15 +7,15 @@ import { Label } from "@/components/ui/label";
 import { toast } from "sonner";
 
 type Customer = { user_id: string; full_name: string | null; nrc_number: string | null; kyc_status: string | null; kyc_review_revision: string };
-type Details = { fullName: string; nrcNumber: string; phone: string; employer: string; employeeNumber: string; govIdType: string; govIdNumber: string };
-const empty: Details = { fullName:"",nrcNumber:"",phone:"",employer:"",employeeNumber:"",govIdType:"passport",govIdNumber:"" };
-const labels: Record<keyof Details,string> = {fullName:"Full legal name",nrcNumber:"NRC number",phone:"Phone number",employer:"Employer / ministry",employeeNumber:"Employee number",govIdType:"Government ID type",govIdNumber:"Government ID number"};
+type Details = { fullName: string; nrcNumber: string; phone: string; employer: string; employeeNumber: string };
+const empty: Details = { fullName:"",nrcNumber:"",phone:"",employer:"",employeeNumber:"" };
+const labels: Record<keyof Details,string> = {fullName:"Full legal name",nrcNumber:"NRC number",phone:"Phone number",employer:"Employer / ministry",employeeNumber:"Employee number"};
 type Slot = {key:string;label:string;kind:string;type:string;period?:string};
 function slots(): Slot[] {
  const today=new Date();
  return [
   {key:"nrc",label:"NRC",kind:"nrc",type:"NRC"},
-  {key:"gov-id",label:"Government ID",kind:"gov-id",type:"GOV_ID"},
+  {key:"bank-statement",label:"Bank statement",kind:"bank-statement",type:"BANK_STATEMENT"},
   {key:"introductory-letter",label:"Introductory letter",kind:"introductory-letter",type:"INTRODUCTORY_LETTER"},
   ...[1,2,3].map(n=>{
    const month=new Date(Date.UTC(today.getUTCFullYear(),today.getUTCMonth()-n,1));
@@ -49,10 +49,10 @@ export default function AssistedKycIntake({customers,onSaved}:{customers:Custome
   if(!id)return;
   setBusy(true);
   try {
-   const {data,error}=await untypedDb.from("profiles").select("full_name,nrc_number,phone,employer,employee_number,gov_id_type,gov_id_number,kyc_review_revision").eq("user_id",id).single();
+   const {data,error}=await untypedDb.from("profiles").select("full_name,nrc_number,phone,employer,employee_number,kyc_review_revision").eq("user_id",id).single();
    if(error)throw error;
    setRevision(data.kyc_review_revision);
-   setDetails({fullName:data.full_name??"",nrcNumber:data.nrc_number??"",phone:data.phone??"",employer:data.employer??"",employeeNumber:data.employee_number??"",govIdType:data.gov_id_type??"passport",govIdNumber:data.gov_id_number??""});
+   setDetails({fullName:data.full_name??"",nrcNumber:data.nrc_number??"",phone:data.phone??"",employer:data.employer??"",employeeNumber:data.employee_number??""});
   } catch {toast.error("Customer details could not load. Select the profile again.");setTarget("");}
   finally {setBusy(false);}
  };
@@ -134,7 +134,7 @@ export default function AssistedKycIntake({customers,onSaved}:{customers:Custome
  return <section className="rounded-lg border bg-card p-5 space-y-4" aria-label="Assisted customer intake">
   <h2 className="text-lg font-semibold">Upload documents for a customer</h2>
   <p className="text-sm text-muted-foreground">Create a customer profile or select an existing profile. Review extracted details, then submit the documents for approval.</p>
-  <p className="text-sm text-muted-foreground">For payslip PDFs, enter the employee number exactly as issued, including leading zeros. Riverbanc uses it to unlock the file and checks each selected month. You may select the same multi-month PDF in several month slots; only matching pages are uploaded. Scanned pages without readable text require a readable payslip or a recorded skip.</p>
+  <p className="text-sm text-muted-foreground">Upload the customer's bank statement here as a Riverbanc admin. For payslip PDFs, enter the employee number exactly as issued, including leading zeros. Riverbanc uses it to unlock the file and checks each selected month. You may select the same multi-month PDF in several month slots; only matching pages are uploaded. Scanned pages without readable text require a readable payslip or a recorded skip.</p>
   <fieldset key={formVersion} disabled={busy} className="space-y-4">
    <div><Label htmlFor="assisted-customer">Customer</Label><select id="assisted-customer" className="w-full rounded border bg-background p-2" value={target} disabled={!!createdId} onChange={e=>void selectTarget(e.target.value)}><option value="">Create a new customer profile</option>{customers.filter(c=>!["COMPLETED","VERIFIED","IN_REVIEW"].includes(c.kyc_status??"")).map(c=><option key={c.user_id} value={c.user_id}>{c.full_name||"Unnamed customer"} · {c.nrc_number||c.user_id}</option>)}</select></div>
    {!target&&<div><Label htmlFor="assisted-email">Customer email</Label><Input id="assisted-email" type="email" maxLength={254} disabled={!!createdId} value={email} onChange={e=>setEmail(e.target.value)}/></div>}
@@ -145,7 +145,7 @@ export default function AssistedKycIntake({customers,onSaved}:{customers:Custome
     setFiles(f=>({...f,[slot.key]:file}));delete uploaded.current[slot.key];setConfirmed(false);
    }}/>{files[slot.key]&&<p className="text-xs text-muted-foreground">{files[slot.key].name}</p>}{!files[slot.key]&&reasonInput("doc:"+slot.type+(slot.period?":"+slot.period:""))}</div>)}</div>
    <Button type="button" variant="outline" disabled={!files.nrc&&!requestSlots.some(s=>s.type==="PAYSLIP"&&files[s.key])} onClick={()=>void extract()}>Extract profile details</Button>
-   <div className="grid gap-4 md:grid-cols-2">{(Object.keys(labels) as (keyof Details)[]).map(key=><div key={key}><Label htmlFor={"assisted-"+key}>{labels[key]}</Label>{key==="govIdType"?<select id={"assisted-"+key} className="w-full rounded border bg-background p-2" value={details[key]} onChange={e=>change(key,e.target.value)}><option value="">Not required</option><option value="passport">Passport</option><option value="driving_license">Driving licence</option><option value="employee_id">Government employee ID</option></select>:<Input id={"assisted-"+key} maxLength={key==="employer"?150:key==="phone"?20:key==="fullName"?100:50} value={details[key]} onChange={e=>change(key,e.target.value)}/>} {!details[key].trim()&&reasonInput("field:"+key)}</div>)}</div>
+   <div className="grid gap-4 md:grid-cols-2">{(Object.keys(labels) as (keyof Details)[]).map(key=><div key={key}><Label htmlFor={"assisted-"+key}>{labels[key]}</Label><Input id={"assisted-"+key} maxLength={key==="employer"?150:key==="phone"?20:key==="fullName"?100:50} value={details[key]} onChange={e=>change(key,e.target.value)}/> {!details[key].trim()&&reasonInput("field:"+key)}</div>)}</div>
    <label className="flex items-start gap-2 text-sm"><input type="checkbox" checked={confirmed} onChange={e=>setConfirmed(e.target.checked)}/>I checked the customer details and document months against the originals.</label>
    <p className="text-xs text-muted-foreground">Document extraction suggests fields for review. Uploading does not verify authenticity, record the customer's signature, or authorise subscription deductions or lender sharing.</p>
    <Button type="button" disabled={!confirmed||!skipValid} onClick={()=>void submit()}>Create profile and submit for review</Button>
