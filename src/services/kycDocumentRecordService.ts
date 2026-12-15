@@ -1,6 +1,6 @@
 import { parseOcrPayslipPeriod } from "./payslipPeriodValidationService";
 
-export type KycDocumentType = "NRC" | "GOV_ID" | "PAYSLIP" | "INTRODUCTORY_LETTER";
+export type KycDocumentType = "NRC" | "GOV_ID" | "PAYSLIP" | "INTRODUCTORY_LETTER" | "BANK_STATEMENT";
 
 export interface KycDocumentUpload {
   documentType: KycDocumentType;

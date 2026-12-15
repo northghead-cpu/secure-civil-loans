@@ -1,6 +1,7 @@
 import FinancialAnalysisPreview from "@/components/admin/FinancialAnalysisPreview";
 import KycExceptionApproval from "@/components/admin/KycExceptionApproval";
 import AssistedKycIntake from "@/components/admin/AssistedKycIntake";
+import ManualBankStatementUpload from "@/components/admin/ManualBankStatementUpload";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { supabase } from "@/integrations/supabase/client";
 import { untypedDb } from "@/integrations/supabase/untyped";
@@ -25,8 +26,6 @@ type Profile = {
   nrc_number: string | null;
   kyc_status: string | null;
   kyc_submitted_at: string | null;
-  gov_id_type: string | null;
-  gov_id_number: string | null;
   kyc_signature: string | null;
   kyc_review_revision: string;
 };
@@ -47,6 +46,7 @@ export default function UsersKYC() {
   const [profiles, setProfiles] = useState<Profile[]>([]);
   const [selected, setSelected] = useState<Profile | null>(null);
   const [documents, setDocuments] = useState<Document[]>([]);
+  const [documentRefreshVersion, setDocumentRefreshVersion] = useState(0);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(false);
   const [documentError, setDocumentError] = useState(false);
@@ -87,7 +87,7 @@ export default function UsersKYC() {
           untypedDb
             .from("profiles")
             .select(
-              "user_id,full_name,nrc_number,kyc_status,kyc_submitted_at,gov_id_type,gov_id_number,kyc_signature,kyc_review_revision",
+              "user_id,full_name,nrc_number,kyc_status,kyc_submitted_at,kyc_signature,kyc_review_revision",
             )
             .order("user_id")
             .range(from, to),
@@ -134,7 +134,7 @@ export default function UsersKYC() {
       active = false;
       selectionGeneration.current = generation + 1;
     };
-  }, [selected]);
+  }, [selected, documentRefreshVersion]);
   const openDocument = async (document: Document) => {
     try {
       await openPrivateStorageDocument("kyc-documents", document.storage_path);
@@ -254,12 +254,14 @@ export default function UsersKYC() {
                 {selected.full_name} · {selected.nrc_number}
               </p>
               <p className="text-sm">
-                Government ID: {selected.gov_id_type || "Not recorded"} ·{" "}
-                {selected.gov_id_number || "Not recorded"}
-              </p>
-              <p className="text-sm">
                 Submission signature: {selected.kyc_signature || "Not recorded"}
               </p>
+              {canPerformIntake && !["COMPLETED", "VERIFIED"].includes(selected.kyc_status || "") && (
+                <ManualBankStatementUpload
+                  userId={selected.user_id}
+                  onUploaded={() => setDocumentRefreshVersion((version) => version + 1)}
+                />
+              )}
               {canInspectDocuments && <FinancialAnalysisPreview key={selected.user_id} userId={selected.user_id} />}
               {documentsLoading ? (
                 <p>Loading evidence…</p>

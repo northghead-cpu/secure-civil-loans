@@ -8,12 +8,7 @@ import {
   parsePayslip,
   type PayrollParseResult,
 } from "@/services/payrollParsingService";
-import {
-  parseNRC,
-  parseGovernmentID,
-  type IDParseResult,
-  type IDDocumentType,
-} from "@/services/idDocumentParsingService";
+import { parseNRC, type IDParseResult } from "@/services/idDocumentParsingService";
 import {
   getRequiredPayslipPeriods,
   validatePayslipPeriod,
@@ -28,7 +23,6 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { Progress } from "@/components/ui/progress";
 import {
   Upload,
-  CreditCard,
   FileText,
   FileSignature,
   CheckCircle2,
@@ -69,10 +63,7 @@ const StrictKYCPage = () => {
   const [dateAttempt, setDateAttempt] = useState(0);
   const [applicationDate, setApplicationDate] = useState<Date | null>(null);
   const [nrcFile, setNrcFile] = useState<File | null>(null);
-  const [govIdFile, setGovIdFile] = useState<File | null>(null);
   const [nrcResult, setNrcResult] = useState<IDParseResult | null>(null);
-  const [govIdResult, setGovIdResult] = useState<IDParseResult | null>(null);
-  const [govIdType, setGovIdType] = useState<IDDocumentType>("passport");
   const [payslips, setPayslips] = useState<PayslipSlot[]>([
     emptySlot(),
     emptySlot(),
@@ -89,7 +80,6 @@ const StrictKYCPage = () => {
     fullName: "",
     nrcNumber: "",
     phone: "",
-    govIdNumber: "",
     employer: "",
     employeeNumber: "",
   });
@@ -161,17 +151,12 @@ const StrictKYCPage = () => {
     requiredPeriods.every((p) => acceptedPeriodKeys.includes(p.key));
   const progress = (currentStep / 3) * 100;
 
-  const handleIdentity = async (kind: "nrc" | "gov", file: File | null) => {
+  const handleIdentity = async (file: File | null) => {
     if (!file) return;
-    if (kind === "nrc") {
-      setNrcFile(null);
-      setNrcResult(null);
-    } else {
-      setGovIdFile(null);
-      setGovIdResult(null);
-    }
+    setNrcFile(null);
+    setNrcResult(null);
     if (file.size > MAX_FILE_BYTES) {
-      toast.error("Identity document exceeds the 5MB limit.");
+      toast.error("NRC document exceeds the 5MB limit.");
       return;
     }
     if (!ALLOWED_UPLOAD_TYPES.has(file.type)) {
@@ -180,34 +165,21 @@ const StrictKYCPage = () => {
     }
     setParsingIdentity(true);
     try {
-      const result =
-        kind === "nrc"
-          ? await parseNRC(file)
-          : await parseGovernmentID(file, govIdType);
+      const result = await parseNRC(file);
       if (!result.success) {
-        toast.error("Identity OCR could not validate this document.");
+        toast.error("NRC OCR could not validate this document.");
         return;
       }
-      if (kind === "nrc") {
-        setNrcFile(file);
-        setNrcResult(result);
-        setFormData((current) => ({
-          ...current,
-          fullName: current.fullName || result.full_name || "",
-          nrcNumber: current.nrcNumber || result.document_number || "",
-        }));
-      } else {
-        setGovIdFile(file);
-        setGovIdResult(result);
-        setFormData((current) => ({
-          ...current,
-          fullName: current.fullName || result.full_name || "",
-          govIdNumber: current.govIdNumber || result.document_number || "",
-        }));
-      }
-      toast.success("Identity document received and OCR-checked.");
+      setNrcFile(file);
+      setNrcResult(result);
+      setFormData((current) => ({
+        ...current,
+        fullName: current.fullName || result.full_name || "",
+        nrcNumber: current.nrcNumber || result.document_number || "",
+      }));
+      toast.success("NRC received and OCR-checked.");
     } catch {
-      toast.error("Identity OCR failed. The document was not accepted.");
+      toast.error("NRC OCR failed. The document was not accepted.");
     } finally {
       setParsingIdentity(false);
     }
@@ -312,7 +284,6 @@ const StrictKYCPage = () => {
         .string()
         .trim()
         .regex(/^\+?[0-9\s-]{9,20}$/),
-      govIdNumber: z.string().trim().min(1).max(50),
       employer: z.string().trim().min(2).max(150),
       employeeNumber: z.string().trim().min(1).max(50),
       signatureName: z.string().trim().min(2).max(100),
@@ -324,8 +295,8 @@ const StrictKYCPage = () => {
       );
       return;
     }
-    if (!nrcFile || !govIdFile) {
-      toast.error("NRC and government ID documents are required.");
+    if (!nrcFile) {
+      toast.error("Your NRC document is required.");
       return;
     }
     if (!allPeriodsPresent) {
@@ -356,11 +327,21 @@ const StrictKYCPage = () => {
       toast.error("Your signature must match your full name.");
       return;
     }
+    const { data: bankStatement, error: bankStatementError } = await untypedDb
+      .from("kyc_documents")
+      .select("id")
+      .eq("user_id", user.id)
+      .eq("document_type", "BANK_STATEMENT")
+      .eq("validation_status", "PENDING")
+      .maybeSingle();
+    if (bankStatementError || !bankStatement) {
+      toast.error("A Riverbanc admin must upload your bank statement before you can submit verification.");
+      return;
+    }
     setSubmitting(true);
     try {
       const files = [
         { documentType: "NRC" as const, field: "nrc", file: nrcFile },
-        { documentType: "GOV_ID" as const, field: "gov-id", file: govIdFile },
         ...payslips.map((slot) => ({
           documentType: "PAYSLIP" as const,
           field: "payslip",
@@ -402,7 +383,7 @@ const StrictKYCPage = () => {
       const { error: submissionError } = await untypedDb.rpc(
         "submit_kyc_verification",
         {
-          _details: { ...parsed.data, govIdType },
+          _details: parsed.data,
           _documents: documentRecords,
         },
       );
@@ -458,7 +439,7 @@ const StrictKYCPage = () => {
               <div>
                 <h1 className="text-3xl font-display font-bold">Identity</h1>
                 <p className="text-muted-foreground mt-2">
-                  Verify your NRC and government-issued identity document.
+                  Verify your NRC. Riverbanc admins upload the bank statement for your verification.
                 </p>
                 <p className="text-sm text-muted-foreground mt-2">
                   Use JPG or PNG images up to 5MB for OCR. Convert PDF pages to images first. Review and correct any suggested details.
@@ -509,7 +490,7 @@ const StrictKYCPage = () => {
                       accept=".png,.jpg,.jpeg"
                       className="sr-only"
                       onChange={(e) =>
-                        handleIdentity("nrc", e.target.files?.[0] || null)
+                        handleIdentity(e.target.files?.[0] || null)
                       }
                     />
                     <Upload className="w-8 h-8 mx-auto mb-2 text-muted-foreground" />
@@ -522,51 +503,6 @@ const StrictKYCPage = () => {
                     )}
                   </label>
                 </div>
-                <div className="rounded-xl border border-border/60 p-4">
-                  <Label>Government ID</Label>
-                  <select
-                    aria-label="Government ID type"
-                    className="w-full mt-1.5 h-10 rounded-md border border-input bg-background px-3 text-sm"
-                    disabled={parsingIdentity}
-                    value={govIdType}
-                    onChange={(e) => {
-                      setGovIdType(e.target.value as IDDocumentType);
-                      setGovIdFile(null);
-                      setGovIdResult(null);
-                    }}
-                  >
-                    <option value="passport">Passport</option>
-                    <option value="driving_license">Driving License</option>
-                    <option value="employee_id">Government Employee ID</option>
-                  </select>
-                  <Input
-                    aria-label="Government ID number"
-                    className="mt-2"
-                    placeholder="ID number"
-                    value={formData.govIdNumber}
-                    onChange={(e) =>
-                      setFormData({ ...formData, govIdNumber: e.target.value })
-                    }
-                  />
-                  <label className="mt-2 border-2 border-dashed border-border rounded-xl p-5 text-center cursor-pointer block focus-within:ring-2 focus-within:ring-ring">
-                    <input
-                      type="file"
-                      accept=".png,.jpg,.jpeg"
-                      className="sr-only"
-                      onChange={(e) =>
-                        handleIdentity("gov", e.target.files?.[0] || null)
-                      }
-                    />
-                    <CreditCard className="w-8 h-8 mx-auto mb-2 text-muted-foreground" />
-                    {govIdFile ? (
-                      <p className="text-sm font-medium">{govIdFile.name}</p>
-                    ) : (
-                      <p className="text-sm text-muted-foreground">
-                        Upload government ID
-                      </p>
-                    )}
-                  </label>
-                </div>
               </div>
               {parsingIdentity && (
                 <p className="text-sm text-muted-foreground">
@@ -574,7 +510,7 @@ const StrictKYCPage = () => {
                 </p>
               )}
               <Button
-                disabled={!nrcFile || !govIdFile || parsingIdentity}
+                disabled={!nrcFile || parsingIdentity}
                 onClick={() => setCurrentStep(2)}
               >
                 Continue <ArrowRight className="w-4 h-4" />

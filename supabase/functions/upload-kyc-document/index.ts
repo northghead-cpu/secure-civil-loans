@@ -23,13 +23,16 @@ Deno.serve(async (req: Request) => {
     if(accessError)return json(403,{error:"UPLOAD_NOT_AUTHORIZED"});
     const target=new URL(req.url).searchParams.get("target_user_id");
     const ownerId=target??user.id;
-    const checkTarget=()=>target
-      ? client.rpc("require_assisted_kyc_target",{_user_id:target})
-      : client.rpc("require_document_upload_session");
+    const kind=new URL(req.url).searchParams.get("kind");
+    if(!["nrc","payslip","introductory-letter","bank-statement"].includes(kind??""))return json(400,{error:"INVALID_DOCUMENT_KIND"});
+    if(kind==="bank-statement"&&!target)return json(403,{error:"UPLOAD_NOT_AUTHORIZED"});
+    const checkTarget=()=>kind==="bank-statement"
+      ? client.rpc("require_manual_bank_statement_target",{_user_id:target!})
+      : target
+        ? client.rpc("require_assisted_kyc_target",{_user_id:target})
+        : client.rpc("require_document_upload_session");
     const {error:targetError}=await checkTarget();
     if(targetError)return json(403,{error:"UPLOAD_NOT_AUTHORIZED"});
-    const kind=new URL(req.url).searchParams.get("kind");
-    if(!["nrc","gov-id","payslip","introductory-letter"].includes(kind??""))return json(400,{error:"INVALID_DOCUMENT_KIND"});
     if(req.headers.get("content-encoding") && req.headers.get("content-encoding")!=="identity")return json(415,{error:"CONTENT_ENCODING_NOT_SUPPORTED"});
     let mime=req.headers.get("content-type")?.split(";")[0].trim().toLowerCase()??"";
     const multipart=mime==="multipart/form-data" && kind==="payslip";
@@ -55,6 +58,13 @@ Deno.serve(async (req: Request) => {
     const path=`${ownerId}/${kind}-${Date.now()}.${document.extension}`;
     const {error:uploadError}=await admin.storage.from("kyc-documents").upload(path,document.bytes,{contentType:document.mime,upsert:false,cacheControl:"0"});
     if(uploadError)return json(503,{error:"UPLOAD_UNAVAILABLE"});
+    if(kind==="bank-statement"){
+      const {error:recordError}=await client.rpc("record_manual_bank_statement",{_user_id:ownerId,_storage_path:path});
+      if(recordError){
+        await admin.storage.from("kyc-documents").remove([path]);
+        return json(recordError.code==="42501"?403:503,{error:recordError.code==="42501"?"UPLOAD_NOT_AUTHORIZED":"UPLOAD_UNAVAILABLE"});
+      }
+    }
     return json(201,{path,mime:document.mime,size:document.bytes.byteLength});
   } catch(error) {
     if(error instanceof RequestError)return json(error.status,{error:error.code});
