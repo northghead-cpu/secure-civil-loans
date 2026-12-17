@@ -1,4 +1,4 @@
-import { selectPayslipMonth, unlockPdf } from "./payslip-pdf.ts";
+import { extractPdfText, selectPayslipMonth, unlockPdf } from "./payslip-pdf.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.50.0";
 import { corsHeadersFor } from "../_shared/cors.ts";
 import { RequestError, readBoundedBytes } from "../_shared/request-security.ts";
@@ -57,6 +57,11 @@ Deno.serve(async (req: Request) => {
       : multipart
         ? await validateDocument(await unlockPdf(input,employee),"application/pdf")
         : await validateDocument(input,mime);
+    if(new URL(req.url).searchParams.get("extract_only")==="1"){
+      if(!multipart||mime!=="application/pdf")return json(415,{error:"PDF_REQUIRED_FOR_TEXT_EXTRACTION"});
+      const extractedText=await extractPdfText(document.bytes);
+      return json(200,{text:extractedText,extraction:"PDF_TEXT",manual_review_required:!extractedText.trim()});
+    }
     const {error:changedAccess}=await checkTarget();
     if(changedAccess)return json(403,{error:"UPLOAD_NOT_AUTHORIZED"});
     const path=`${ownerId}/${kind}-${Date.now()}.${document.extension}`;
