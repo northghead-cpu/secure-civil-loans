@@ -335,6 +335,7 @@ const StrictKYCPage = () => {
         { documentType: "NRC" as const, documentSide: "BACK" as const, field: "nrc-back", file: nrcBackFile },
         ...payslips.map((slot) => ({
           documentType: "PAYSLIP" as const,
+          documentSide: undefined,
           field: "payslip",
           file: slot.file!,
           ocrPeriod: slot.result?.pay_period ?? null,
@@ -342,6 +343,7 @@ const StrictKYCPage = () => {
         })),
         {
           documentType: "INTRODUCTORY_LETTER" as const,
+          documentSide: undefined,
           field: "introductory-letter",
           file: introductoryLetter,
         },
