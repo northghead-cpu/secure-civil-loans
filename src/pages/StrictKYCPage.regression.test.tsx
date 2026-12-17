@@ -6,6 +6,7 @@ const mocks = vi.hoisted(() => ({
   rpc: vi.fn(),
   refresh: vi.fn(),
   parse: vi.fn(),
+  invoke: vi.fn(),
   error: vi.fn(),
   user: { id: "borrower" },
 }));
@@ -19,7 +20,7 @@ vi.mock("@/hooks/useAuth", () => ({
   }),
 }));
 vi.mock("@/integrations/supabase/client", () => ({
-  supabase: { rpc: mocks.rpc },
+  supabase: { rpc: mocks.rpc, functions: { invoke: mocks.invoke } },
 }));
 vi.mock("@/integrations/supabase/untyped", () => ({
   untypedDb: { rpc: mocks.rpc },
@@ -31,6 +32,7 @@ vi.mock("@/services/payrollParsingService", () => ({
   parsePayslip: mocks.parse,
 }));
 vi.mock("@/services/idDocumentParsingService", () => ({
+  parseNRCText: (text: string) => ({ success: true, full_name: "Test Borrower", document_number: "123456/78/1", raw_text: text }),
   parseNRC: async () => ({
     success: true,
     full_name: "Test Borrower",
@@ -43,6 +45,7 @@ describe("KYC recovery and replacement", () => {
     vi.clearAllMocks();
     mocks.rpc.mockResolvedValue({ data: "2026-10-22", error: null });
     mocks.refresh.mockResolvedValue(null);
+    mocks.invoke.mockResolvedValue({ data: { text: "NRC TEXT" }, error: null });
     mocks.parse.mockResolvedValue({
       success: true,
       pay_period: "September 2026",
@@ -117,16 +120,20 @@ describe("KYC recovery and replacement", () => {
     expect(mocks.parse).toHaveBeenCalledTimes(2);
     expect(mocks.error).toHaveBeenCalledWith(expect.stringContaining("Convert PDF pages to images"));
   });
-  it("explains unsupported PDF OCR before accepting an identity document", async () => {
+  it("collects employee number before a protected NRC PDF is parsed", async () => {
     const view = render(<MemoryRouter><StrictKYCPage /></MemoryRouter>);
     await screen.findByRole("heading", { name: "Identity" });
+    const employeeNumber = screen.getByLabelText(/Employee number/);
+    fireEvent.change(employeeNumber, { target: { value: "EMP-2048" } });
     const inputs = view.container.querySelectorAll("input[type=file]");
-    expect(inputs[0].getAttribute("accept")).not.toContain("pdf");
     fireEvent.change(inputs[0], {
-      target: { files: [new File(["%PDF-1.7"], "identity.pdf", { type: "application/pdf" })] },
+      target: { files: [new File(["%PDF-1.7"], "nrc-front.pdf", { type: "application/pdf" })] },
     });
-    expect(mocks.error).toHaveBeenCalledWith(expect.stringContaining("Convert PDF pages to images"));
-    expect(screen.queryByText("identity.pdf")).not.toBeInTheDocument();
-    expect(screen.getByRole("button", { name: /Continue/ })).toBeDisabled();
+    await waitFor(() => expect(mocks.invoke).toHaveBeenCalledTimes(1));
+    const request = mocks.invoke.mock.calls[0][1];
+    expect(request.body).toBeInstanceOf(FormData);
+    expect(request.body.get("employeeNumber")).toBe("EMP-2048");
+    expect(request.body.get("file")).toBeInstanceOf(File);
+    expect(screen.getByText("nrc-front.pdf")).toBeInTheDocument();
   });
 });
