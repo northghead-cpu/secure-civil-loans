@@ -34,6 +34,7 @@ export function pageMatches(text:string,employee:string,period:string):boolean {
 export async function unlockPdf(bytes:Uint8Array,employee:string):Promise<Uint8Array>{
  try{await PDFDocument.load(bytes,{ignoreEncryption:false});return bytes;}catch{
   // The only attempted password is the entered employee number. No logs or persistence.
+  if(!/^[A-Za-z0-9/-]{3,50}$/.test(employee))throw new RequestError(422,"DOCUMENT_EMPLOYEE_NUMBER_REQUIRED");
   const qpdf=await createQpdfModule();
   try{
    qpdf.FS.writeFile("/input.pdf",bytes);
