@@ -17,12 +17,12 @@ create unique index kyc_documents_unique_nrc_side
 
 alter table public.kyc_documents drop constraint if exists kyc_documents_path_contract;
 alter table public.kyc_documents add constraint kyc_documents_path_contract
-  check (storage_path ~ ('^' || user_id::text || '/(nrc|nrc-front|nrc-back|gov-id|payslip|introductory-letter|bank-statement)-[0-9]{13}\\.(pdf|png|jpe?g)$'));
+  check (storage_path ~ ('^' || user_id::text || '/(nrc|nrc-front|nrc-back|gov-id|payslip|introductory-letter|bank-statement)-[0-9]{13}\.(pdf|png|jpe?g)$'));
 
 create or replace function public.is_valid_kyc_storage_object_name(object_name text)
 returns boolean language sql immutable set search_path=''
 as $$
-  select object_name ~* '^(nrc|nrc-front|nrc-back|gov-id|payslip|introductory-letter|bank-statement)-[0-9]{13}\\.(pdf|png|jpe?g)$'
+  select object_name ~* '^(nrc|nrc-front|nrc-back|gov-id|payslip|introductory-letter|bank-statement)-[0-9]{13}\.(pdf|png|jpe?g)$'
 $$;
 
 -- Borrower submission: six customer uploads = NRC front + back, three payslips,
@@ -49,7 +49,7 @@ begin
     or jsonb_array_length(_documents)<>6 then raise exception 'Six customer-uploaded verification documents required'; end if;
   if length(trim(coalesce(_details->>'fullName',''))) not between 2 and 100
     or coalesce(_details->>'nrcNumber','') !~ '^[0-9]{6}/[0-9]{2}/[0-9]$'
-    or coalesce(_details->>'phone','') !~ '^\\+?[0-9 -]{9,20}$'
+    or coalesce(_details->>'phone','') !~ '^\+?[0-9 -]{9,20}$'
     or length(trim(coalesce(_details->>'employer',''))) not between 2 and 150
     or length(trim(coalesce(_details->>'employeeNumber',''))) not between 1 and 50
     or lower(trim(coalesce(_details->>'signatureName',''))) <> lower(trim(coalesce(_details->>'fullName',''))) then
@@ -78,7 +78,7 @@ begin
       when 'PAYSLIP' then 'payslip'
     end;
     if v_path is null or v_kind is null
-      or v_path !~ ('^'||v_user::text||'/'||v_kind||'-[0-9]{13}\\.(pdf|png|jpe?g)$')
+      or v_path !~ ('^'||v_user::text||'/'||v_kind||'-[0-9]{13}\.(pdf|png|jpe?g)$')
       or not exists(select 1 from storage.objects where bucket_id='kyc-documents' and name=v_path)
       or exists(select 1 from public.kyc_documents where storage_path=v_path) then
       raise exception 'Document is missing, previously submitted or assigned to the wrong customer';
@@ -218,7 +218,7 @@ begin
     if not k=any(missing) then raise exception 'Unexpected exception: %',k; end if;
   end loop;
   if coalesce(details->>'nrcNumber','')<>'' and details->>'nrcNumber' !~ '^[0-9]{6}/[0-9]{2}/[0-9]$' then raise exception 'Invalid NRC'; end if;
-  if coalesce(details->>'phone','')<>'' and details->>'phone' !~ '^\\+?[0-9 -]{9,20}$' then raise exception 'Invalid phone'; end if;
+  if coalesce(details->>'phone','')<>'' and details->>'phone' !~ '^\+?[0-9 -]{9,20}$' then raise exception 'Invalid phone'; end if;
   if length(coalesce(details->>'fullName',''))>100 or length(coalesce(details->>'employer',''))>150
     or length(coalesce(details->>'employeeNumber',''))>50 then raise exception 'Field too long'; end if;
   if (select count(distinct x->>'storage_path') from jsonb_array_elements(documents)x)<>jsonb_array_length(documents)
@@ -268,7 +268,7 @@ begin
       when 'PAYSLIP' then 'payslip'
     end;
     if v_path is null or v_kind is null
-      or v_path !~ ('^'||_user_id::text||'/'||v_kind||'-[0-9]{13}\\.(pdf|png|jpe?g)$')
+      or v_path !~ ('^'||_user_id::text||'/'||v_kind||'-[0-9]{13}\.(pdf|png|jpe?g)$')
       or not exists(select 1 from storage.objects where bucket_id='kyc-documents' and name=v_path) then
       raise exception 'Document is missing or assigned to the wrong customer';
     end if;
@@ -612,7 +612,7 @@ begin
       when 'PAYSLIP' then 'payslip'
     end;
     if v_path is null or v_kind is null
-      or v_path !~ ('^'||_user_id::text||'/'||v_kind||'-[0-9]{13}\\.(pdf|png|jpe?g)$')
+      or v_path !~ ('^'||_user_id::text||'/'||v_kind||'-[0-9]{13}\.(pdf|png|jpe?g)$')
       or not exists(select 1 from storage.objects where bucket_id='kyc-documents' and name=v_path) then
       raise exception 'Document is missing or assigned to the wrong customer';
     end if;
