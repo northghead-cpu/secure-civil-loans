@@ -4,7 +4,7 @@ INSERT INTO auth.users(id,email,raw_user_meta_data) VALUES
 ('f2080000-0000-4000-8000-000000000001','ui-borrower-a@example.invalid','{"full_name":"Synthetic Borrower A"}'),
 ('f2080000-0000-4000-8000-000000000002','ui-borrower-b@example.invalid','{"full_name":"Synthetic Borrower B"}'),
 ('f2080000-0000-4000-8000-000000000003','ui-admin@example.invalid','{"full_name":"Synthetic Admin"}');
-INSERT INTO public.user_roles(user_id,role) VALUES('f2080000-0000-4000-8000-000000000003','admin') ON CONFLICT DO NOTHING;
+INSERT INTO public.user_roles(user_id,role) VALUES('f2080000-0000-4000-8000-000000000003','super_admin') ON CONFLICT DO NOTHING;
 INSERT INTO public.profiles(user_id,full_name) VALUES
 ('f2080000-0000-4000-8000-000000000001','Synthetic Borrower A'),
 ('f2080000-0000-4000-8000-000000000002','Synthetic Borrower B'),
@@ -28,7 +28,7 @@ BEGIN
   PERFORM public.submit_kyc_verification(details,jsonb_set(docs,'{0,storage_path}','"f2080000-0000-4000-8000-000000000002/nrc-1760000000001.pdf"'));
   RAISE EXCEPTION 'FAIL accepted another borrower document';
  EXCEPTION WHEN raise_exception THEN IF SQLERRM LIKE 'FAIL%' THEN RAISE; END IF; END;
- BEGIN PERFORM public.review_kyc_verification(auth.uid(),'COMPLETED',null); RAISE EXCEPTION 'FAIL self approval';
+ BEGIN PERFORM public.review_kyc_verification(auth.uid(),'COMPLETED',null,(SELECT kyc_review_revision FROM public.profiles WHERE user_id=auth.uid())); RAISE EXCEPTION 'FAIL self approval';
  EXCEPTION WHEN raise_exception THEN IF SQLERRM LIKE 'FAIL%' THEN RAISE; END IF; END;
  UPDATE public.profiles SET kyc_status='COMPLETED',nrc_verified=true WHERE user_id=auth.uid();
  IF EXISTS(SELECT 1 FROM public.profiles WHERE user_id=auth.uid() AND (kyc_status='COMPLETED' OR nrc_verified)) THEN RAISE EXCEPTION 'FAIL profile self verification'; END IF;
@@ -37,14 +37,14 @@ RESET ROLE;
 SELECT set_config('request.jwt.claims','{"sub":"f2080000-0000-4000-8000-000000000003","role":"authenticated","aal":"aal1"}',true);
 SET LOCAL ROLE authenticated;
 DO $$ BEGIN
- BEGIN PERFORM public.review_kyc_verification('f2080000-0000-4000-8000-000000000001','COMPLETED',null); RAISE EXCEPTION 'FAIL review without MFA';
+ BEGIN PERFORM public.review_kyc_verification('f2080000-0000-4000-8000-000000000001','COMPLETED',null,(SELECT kyc_review_revision FROM public.profiles WHERE user_id='f2080000-0000-4000-8000-000000000001')); RAISE EXCEPTION 'FAIL review without MFA';
  EXCEPTION WHEN raise_exception THEN IF SQLERRM LIKE 'FAIL%' THEN RAISE; END IF; END;
 END $$;
 RESET ROLE;
 SELECT set_config('request.jwt.claims','{"sub":"f2080000-0000-4000-8000-000000000003","role":"authenticated","aal":"aal2"}',true);
 SET LOCAL ROLE authenticated;
-SELECT public.review_kyc_verification('f2080000-0000-4000-8000-000000000001','COMPLETED',null);
-SELECT public.review_kyc_verification('f2080000-0000-4000-8000-000000000001','REJECTED','Synthetic correction reason');
+SELECT public.review_kyc_verification('f2080000-0000-4000-8000-000000000001','COMPLETED',null,(SELECT kyc_review_revision FROM public.profiles WHERE user_id='f2080000-0000-4000-8000-000000000001'));
+SELECT public.review_kyc_verification('f2080000-0000-4000-8000-000000000001','REJECTED','Synthetic correction reason',(SELECT kyc_review_revision FROM public.profiles WHERE user_id='f2080000-0000-4000-8000-000000000001'));
 DO $$ BEGIN
  IF EXISTS(SELECT 1 FROM public.kyc_documents WHERE user_id='f2080000-0000-4000-8000-000000000001' AND validation_status<>'REJECTED') THEN RAISE EXCEPTION 'FAIL review did not reject documents'; END IF;
 END $$;
