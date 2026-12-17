@@ -144,7 +144,7 @@ export default function AssistedKycIntake({customers,onSaved}:{customers:Custome
     const file=e.target.files?.[0];if(!file)return;
     if(!["application/pdf","image/png","image/jpeg"].includes(file.type)||!file.size||file.size>5*1024*1024){toast.error("Use PDF, PNG or JPEG files up to 5 MB.");e.target.value="";return;}
     setFiles(f=>({...f,[slot.key]:file}));delete uploaded.current[slot.key];setConfirmed(false);
-   }}/>{files[slot.key]&&<p className="text-xs text-muted-foreground">{files[slot.key].name}</p>}{!files[slot.key]&&reasonInput("doc:"+slot.type+(slot.period?":"+slot.period:""))}</div>)}</div>
+   }}/>{files[slot.key]&&<p className="text-xs text-muted-foreground">{files[slot.key].name}</p>}{!files[slot.key]&&reasonInput("doc:"+slot.type+(slot.side?":"+slot.side:"")+(slot.period?":"+slot.period:""))}</div>)}</div>
    <Button type="button" variant="outline" disabled={!files["nrc-front"]&&!files["nrc-back"]&&!requestSlots.some(s=>s.type==="PAYSLIP"&&files[s.key])} onClick={()=>void extract()}>Extract profile details</Button>
    <div className="grid gap-4 md:grid-cols-2">{(Object.keys(labels) as (keyof Details)[]).map(key=><div key={key}><Label htmlFor={"assisted-"+key}>{labels[key]}</Label><Input id={"assisted-"+key} maxLength={key==="employer"?150:key==="phone"?20:key==="fullName"?100:50} value={details[key]} onChange={e=>change(key,e.target.value)}/> {!details[key].trim()&&reasonInput("field:"+key)}</div>)}</div>
    <label className="flex items-start gap-2 text-sm"><input type="checkbox" checked={confirmed} onChange={e=>setConfirmed(e.target.checked)}/>I checked the customer details and document months against the originals.</label>
