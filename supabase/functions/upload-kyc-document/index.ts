@@ -59,6 +59,8 @@ Deno.serve(async (req: Request) => {
         : await validateDocument(input,mime);
     if(new URL(req.url).searchParams.get("extract_only")==="1"){
       if(!multipart||mime!=="application/pdf")return json(415,{error:"PDF_REQUIRED_FOR_TEXT_EXTRACTION"});
+      const {error:extractAccessError}=await checkTarget();
+      if(extractAccessError)return json(403,{error:"UPLOAD_NOT_AUTHORIZED"});
       const extractedText=await extractPdfText(document.bytes);
       return json(200,{text:extractedText,extraction:"PDF_TEXT",manual_review_required:!extractedText.trim()});
     }
