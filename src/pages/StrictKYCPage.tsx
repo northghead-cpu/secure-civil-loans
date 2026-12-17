@@ -8,7 +8,7 @@ import {
   parsePayslip,
   type PayrollParseResult,
 } from "@/services/payrollParsingService";
-import { parseNRC, type IDParseResult } from "@/services/idDocumentParsingService";
+import { parseNRC, parseNRCText, type IDParseResult } from "@/services/idDocumentParsingService";
 import {
   getRequiredPayslipPeriods,
   validatePayslipPeriod,
@@ -499,6 +499,20 @@ const StrictKYCPage = () => {
                   }
                 />
               </div>
+              <div>
+                <Label htmlFor="kyc-employeeNumber">Employee number (used to open protected PDFs)</Label>
+                <Input
+                  id="kyc-employeeNumber"
+                  className="mt-1.5"
+                  value={formData.employeeNumber}
+                  onChange={(e) =>
+                    setFormData((current) => ({
+                      ...current,
+                      employeeNumber: e.target.value,
+                    }))
+                  }
+                />
+              </div>
               <div className="grid md:grid-cols-2 gap-4">
                 {(["FRONT", "BACK"] as const).map((side) => {
                   const selectedFile = side === "FRONT" ? nrcFrontFile : nrcBackFile;
@@ -610,20 +624,6 @@ const StrictKYCPage = () => {
                     value={formData.employer}
                     onChange={(e) =>
                       setFormData({ ...formData, employer: e.target.value })
-                    }
-                  />
-                </div>
-                <div>
-                  <Label htmlFor="kyc-employeeNumber">Employee number</Label>
-                  <Input
-                    id="kyc-employeeNumber"
-                    className="mt-1.5"
-                    value={formData.employeeNumber}
-                    onChange={(e) =>
-                      setFormData({
-                        ...formData,
-                        employeeNumber: e.target.value,
-                      })
                     }
                   />
                 </div>
