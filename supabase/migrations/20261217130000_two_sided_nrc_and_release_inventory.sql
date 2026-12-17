@@ -528,3 +528,46 @@ revoke all on function private.record_marketplace_document_share_event(uuid,text
 grant execute on function private.issue_marketplace_document_share_grant(uuid,text,text,uuid,text,jsonb) to service_role;
 grant execute on function private.validate_marketplace_document_share_grant(uuid,text) to service_role;
 grant execute on function private.record_marketplace_document_share_event(uuid,text,text,text,text,uuid,uuid,jsonb) to service_role;
+
+
+-- Compliance completion must verify the seven-record inventory, including both
+-- independently stored NRC sides and the admin-uploaded bank statement.
+create or replace function private.review_kyc_verification(_user_id uuid, _status text, _reason text)
+returns void
+language plpgsql security definer set search_path=''
+as $$
+begin
+  perform private.require_interactive_session();
+  if auth.uid() is null or not private.is_account_active()
+    or coalesce(auth.jwt()->>'aal','') <> 'aal2'
+    or not (private.has_role('compliance_team') or private.has_role('super_admin')) then
+    raise exception 'Authorized Compliance or Super Admin session required';
+  end if;
+  if _status not in ('COMPLETED','REJECTED') then raise exception 'Invalid review result'; end if;
+  perform 1 from public.profiles where user_id=_user_id for update;
+  if not found then raise exception 'Profile not found'; end if;
+  if _status='COMPLETED' and (
+    (select count(*) from public.kyc_documents where user_id=_user_id and validation_status<>'REJECTED')<>7
+    or (select count(distinct document_type) from public.kyc_documents where user_id=_user_id and validation_status<>'REJECTED')<>4
+    or (select count(*) from public.kyc_documents where user_id=_user_id and document_type='NRC' and document_side='FRONT' and validation_status<>'REJECTED')<>1
+    or (select count(*) from public.kyc_documents where user_id=_user_id and document_type='NRC' and document_side='BACK' and validation_status<>'REJECTED')<>1
+    or (select count(*) from public.kyc_documents where user_id=_user_id and document_type='BANK_STATEMENT' and validation_status<>'REJECTED')<>1
+    or (select count(distinct pay_period) from public.kyc_documents where user_id=_user_id and document_type='PAYSLIP' and validation_status<>'REJECTED')<>3
+  ) then raise exception 'Review requires both NRC sides, a bank statement, three payslips and an introductory letter'; end if;
+  if _status='REJECTED' and length(trim(coalesce(_reason,'')))<5 then
+    raise exception 'Give a reason so the borrower can correct the submission';
+  end if;
+  update public.kyc_documents
+    set validation_status=case when _status='COMPLETED' then 'VALID' else 'REJECTED' end,
+      rejection_reason=case when _status='REJECTED' then trim(_reason) else null end,
+      updated_at=now()
+    where user_id=_user_id and validation_status<>'REJECTED';
+  update public.profiles set kyc_status=_status where user_id=_user_id;
+  insert into public.notifications(user_id,title,message)
+  values(_user_id,'Verification update',
+    case when _status='COMPLETED' then 'Your identity and employment verification is complete.'
+      else 'Please resubmit verification: '||trim(_reason) end);
+end
+$$;
+revoke all on function private.review_kyc_verification(uuid,text,text) from public,anon;
+grant execute on function private.review_kyc_verification(uuid,text,text) to authenticated;
