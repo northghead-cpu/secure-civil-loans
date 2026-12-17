@@ -161,7 +161,29 @@ const StrictKYCPage = () => {
     if (!(ALLOWED_UPLOAD_TYPES.has(file.type) || file.type === "application/pdf")) { toast.error("Use a PDF, JPG or PNG file."); return; }
     setSideFile(file);
     if (file.type === "application/pdf") {
-      toast.info("PDF received. The employee number will be used to unlock it during secure upload; staff can review unreadable text.");
+      try {
+        const body = new FormData();
+        body.set("file", file);
+        body.set("employeeNumber", formData.employeeNumber.trim());
+        const kind = side === "FRONT" ? "nrc-front" : "nrc-back";
+        const { data, error } = await supabase.functions.invoke("upload-kyc-document?kind=" + kind + "&extract_only=1", { body });
+        if (error) throw error;
+        const result = parseNRCText(String(data?.text ?? ""));
+        if (result.success) {
+          setNrcResult(result);
+          setFormData((current) => ({
+            ...current,
+            fullName: current.fullName || result.full_name || "",
+            nrcNumber: current.nrcNumber || result.document_number || "",
+          }));
+          toast.success("PDF opened using the employee number; readable NRC text extracted.");
+        } else {
+          toast.warning("PDF opened, but no readable NRC text was found. The original is retained for staff review.");
+        }
+      } catch (error) {
+        const message = error instanceof Error ? error.message : "PDF text extraction failed";
+        toast.warning("PDF retained for staff review. " + message);
+      }
       return;
     }
     setParsingIdentity(true);
