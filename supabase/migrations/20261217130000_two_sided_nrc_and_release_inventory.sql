@@ -571,3 +571,104 @@ end
 $$;
 revoke all on function private.review_kyc_verification(uuid,text,text) from public,anon;
 grant execute on function private.review_kyc_verification(uuid,text,text) to authenticated;
+
+
+-- Assisted intake may intentionally omit a document only when its matching skip
+-- reason is recorded. Supplied bank statements are already inserted by the upload
+-- endpoint, so this function validates the row without attempting a duplicate insert.
+create or replace function public.submit_assisted_kyc(
+  _user_id uuid, _details jsonb, _documents jsonb, _expected_revision uuid, _exceptions jsonb
+)
+returns void language plpgsql security definer set search_path=''
+as $$
+declare p public.profiles; d jsonb; v_path text; v_kind text; v_side text;
+begin
+  perform public.require_assisted_kyc_target(_user_id);
+  select * into strict p from public.profiles where user_id=_user_id for update;
+  if _expected_revision is null or p.kyc_review_revision<>_expected_revision
+    or p.kyc_status in ('VERIFIED','COMPLETED','IN_REVIEW') then
+    raise exception 'Profile changed; refresh before submitting';
+  end if;
+  perform private.validate_kyc_exceptions(_details,_documents,_exceptions);
+  perform pg_advisory_xact_lock(hashtextextended('assisted-nrc:'||(_details->>'nrcNumber'),0));
+  if coalesce(_details->>'nrcNumber','')<>'' and exists(
+    select 1 from public.profiles where nrc_number=_details->>'nrcNumber' and user_id<>_user_id
+  ) then raise exception 'This NRC already belongs to another profile; use the existing profile'; end if;
+  if (select count(*) from jsonb_array_elements(_documents)x where x->>'document_type'='NRC')>2
+    or (select count(*) from jsonb_array_elements(_documents)x where x->>'document_type'='NRC' and x->>'document_side'='FRONT')>1
+    or (select count(*) from jsonb_array_elements(_documents)x where x->>'document_type'='NRC' and x->>'document_side'='BACK')>1
+    or (select count(*) from jsonb_array_elements(_documents)x where x->>'document_type'='BANK_STATEMENT')>1
+    or (select count(*) from jsonb_array_elements(_documents)x where x->>'document_type'='INTRODUCTORY_LETTER')>1
+    or (select count(*) from jsonb_array_elements(_documents)x where x->>'document_type'='PAYSLIP')>3 then
+    raise exception 'Duplicate or excess KYC documents supplied';
+  end if;
+  for d in select * from jsonb_array_elements(_documents) loop
+    v_path:=d->>'storage_path';
+    v_side:=d->>'document_side';
+    v_kind:=case d->>'document_type'
+      when 'NRC' then case v_side when 'FRONT' then 'nrc-front' when 'BACK' then 'nrc-back' else null end
+      when 'BANK_STATEMENT' then 'bank-statement'
+      when 'INTRODUCTORY_LETTER' then 'introductory-letter'
+      when 'PAYSLIP' then 'payslip'
+    end;
+    if v_path is null or v_kind is null
+      or v_path !~ ('^'||_user_id::text||'/'||v_kind||'-[0-9]{13}\\.(pdf|png|jpe?g)$')
+      or not exists(select 1 from storage.objects where bucket_id='kyc-documents' and name=v_path) then
+      raise exception 'Document is missing or assigned to the wrong customer';
+    end if;
+    if d->>'document_type'='BANK_STATEMENT' then
+      if not exists(select 1 from public.kyc_documents where user_id=_user_id and document_type='BANK_STATEMENT'
+        and storage_path=v_path and validation_status='PENDING') then
+        raise exception 'The bank statement upload could not be confirmed';
+      end if;
+    elsif exists(select 1 from public.kyc_documents where storage_path=v_path) then
+      raise exception 'Document was previously submitted';
+    end if;
+    if d->>'document_type'='PAYSLIP' and (
+      d->>'pay_period' is null or
+      (d->>'pay_period')::date not in (
+        select (date_trunc('month',current_date)-make_interval(months=>n))::date from generate_series(1,3)n
+      )
+    ) then raise exception 'Payslips must cover the three latest completed months'; end if;
+  end loop;
+  update public.kyc_documents set validation_status='REJECTED',rejection_reason='Superseded by assisted submission',updated_at=now()
+    where user_id=_user_id and validation_status<>'REJECTED' and document_type<>'BANK_STATEMENT';
+  insert into public.kyc_documents(user_id,document_type,document_side,storage_path,pay_period,validation_status,uploaded_by,intake_source)
+    select _user_id,x->>'document_type',x->>'document_side',x->>'storage_path',
+      case when x->>'document_type'='PAYSLIP' then (x->>'pay_period')::date else null end,
+      'PENDING',auth.uid(),'super_admin_assisted'
+    from jsonb_array_elements(_documents)x
+    where x->>'document_type'<>'BANK_STATEMENT';
+  update public.profiles set full_name=trim(_details->>'fullName'),nrc_number=nullif(_details->>'nrcNumber',''),
+    phone=_details->>'phone',employer=trim(_details->>'employer'),employee_number=trim(_details->>'employeeNumber'),
+    kyc_submitted_at=now(),kyc_status='IN_REVIEW',kyc_signature=null
+    where user_id=_user_id;
+  insert into private.kyc_requirement_exceptions(user_id,exceptions) values(_user_id,_exceptions)
+    on conflict(user_id) do update set exceptions=excluded.exceptions;
+  insert into public.audit_logs(user_id,role,action_performed,record_id,table_name,new_value)
+    values(auth.uid(),'super_admin','assisted_kyc_submitted',_user_id::text,'profiles',
+      jsonb_build_object('document_count',jsonb_array_length(_documents),'exceptions',_exceptions,'source','super_admin_assisted'));
+end $$;
+revoke all on function public.submit_assisted_kyc(uuid,jsonb,jsonb,uuid,jsonb) from public,anon;
+grant execute on function public.submit_assisted_kyc(uuid,jsonb,jsonb,uuid,jsonb) to authenticated;
+
+create or replace function public.kyc_approval_requirements(_user_id uuid)
+returns jsonb language plpgsql security definer set search_path=''
+as $$
+declare p public.profiles; docs jsonb; details jsonb;
+begin
+  perform private.require_interactive_session();
+  if not coalesce(private.has_role('super_admin'),false) then raise exception 'Super admin required'; end if;
+  select * into strict p from public.profiles where user_id=_user_id;
+  select coalesce(jsonb_agg(jsonb_build_object(
+    'document_type',document_type,'document_side',document_side,'pay_period',pay_period
+  )),'[]') into docs
+  from public.kyc_documents where user_id=_user_id and validation_status<>'REJECTED';
+  details:=jsonb_build_object('fullName',p.full_name,'nrcNumber',p.nrc_number,'phone',p.phone,
+    'employer',p.employer,'employeeNumber',p.employee_number);
+  return jsonb_build_object('missing',private.missing_kyc_requirements(details,docs),
+    'saved',coalesce((select exceptions from private.kyc_requirement_exceptions where user_id=_user_id),'{}'),
+    'revision',p.kyc_review_revision);
+end $$;
+revoke all on function public.kyc_approval_requirements(uuid) from public,anon;
+grant execute on function public.kyc_approval_requirements(uuid) to authenticated;
