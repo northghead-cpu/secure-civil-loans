@@ -147,7 +147,7 @@ begin
       or coalesce((o.metadata->>'size')::bigint,0) not between 1 and 5242880 or s.object_id is null or s.verdict<>'clean'
       or s.object_version is distinct from o.version or s.sha256 is null or s.definitions_at<clock_timestamp()-interval '48 hours'))
   then raise exception 'Current clean malware evidence required for every reviewed document' using errcode='55000';end if;
-  select jsonb_agg(jsonb_build_object('id',o.id,'version',o.version,'path',d.storage_path,'type',d.document_type,
+  select jsonb_agg(jsonb_build_object('document_id',d.id,'id',o.id,'version',o.version,'path',d.storage_path,'type',d.document_type,
     'side',d.document_side,'period',d.pay_period,'size',(o.metadata->>'size')::bigint,'sha256',s.sha256)
     order by d.document_type,d.document_side,d.pay_period,d.id)
   into docs from public.kyc_documents d join storage.objects o on o.bucket_id='kyc-documents' and o.name=d.storage_path
