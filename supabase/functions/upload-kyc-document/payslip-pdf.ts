@@ -47,6 +47,16 @@ export async function unlockPdf(bytes:Uint8Array,employee:string):Promise<Uint8A
   finally{for(const p of ["/input.pdf","/output.pdf"]){try{qpdf.FS.unlink(p);}catch{/* absent */}}}
  }
 }
+export async function extractPdfText(bytes:Uint8Array):Promise<string>{
+ const proxy=await getDocumentProxy(bytes.slice(),{maxImageSize:4_000_000});
+ try{
+  const extracted=await extractText(proxy,{mergePages:false});
+  const pages=Array.isArray(extracted.text)?extracted.text:[String(extracted.text??"")];
+  return pages.join("\n").slice(0,100_000);
+ }finally{
+  try{await proxy.destroy();}catch{/* release is best-effort */}
+ }
+}
 export const unlockPayslip = unlockPdf;
 export async function selectPayslipMonth(bytes:Uint8Array,employee:string,period:string){
  if(!/^[A-Za-z0-9/-]{3,50}$/.test(employee)||!/^\d{4}-(0[1-9]|1[0-2])-01$/.test(period))throw new RequestError(400,"PAYSLIP_EMPLOYEE_AND_MONTH_REQUIRED");
