@@ -10,11 +10,12 @@ type Customer = { user_id: string; full_name: string | null; nrc_number: string 
 type Details = { fullName: string; nrcNumber: string; phone: string; employer: string; employeeNumber: string };
 const empty: Details = { fullName:"",nrcNumber:"",phone:"",employer:"",employeeNumber:"" };
 const labels: Record<keyof Details,string> = {fullName:"Full legal name",nrcNumber:"NRC number",phone:"Phone number",employer:"Employer / ministry",employeeNumber:"Employee number"};
-type Slot = {key:string;label:string;kind:string;type:string;period?:string};
+type Slot = {key:string;label:string;kind:string;type:string;side?:"FRONT"|"BACK";period?:string};
 function slots(): Slot[] {
  const today=new Date();
  return [
-  {key:"nrc",label:"NRC",kind:"nrc",type:"NRC"},
+  {key:"nrc-front",label:"NRC front",kind:"nrc-front",type:"NRC",side:"FRONT"},
+  {key:"nrc-back",label:"NRC back",kind:"nrc-back",type:"NRC",side:"BACK"},
   {key:"bank-statement",label:"Bank statement",kind:"bank-statement",type:"BANK_STATEMENT"},
   {key:"introductory-letter",label:"Introductory letter",kind:"introductory-letter",type:"INTRODUCTORY_LETTER"},
   ...[1,2,3].map(n=>{
@@ -39,7 +40,7 @@ export default function AssistedKycIntake({customers,onSaved}:{customers:Custome
  const [requestSlots]=useState(slots);
  const uploaded=useRef<Record<string,{file:File;path:string;employee:string}>>({});
  const targetId=createdId||target;
- const missing=[...Object.keys(details).filter(k=>!details[k as keyof Details].trim()).map(k=>"field:"+k),...requestSlots.filter(s=>!files[s.key]).map(s=>"doc:"+s.type+(s.period?":"+s.period:""))];
+ const missing=[...Object.keys(details).filter(k=>!details[k as keyof Details].trim()).map(k=>"field:"+k),...requestSlots.filter(s=>!files[s.key]).map(s=>"doc:"+s.type+(s.side?":"+s.side:"")+(s.period?":"+s.period:""))];
  const skipReasons=Object.fromEntries(missing.map(k=>[k,exceptions[k]||""]));
  const skipValid=missing.every(k=>(exceptions[k]||"").trim().length>=5);
  const reasonInput=(key:string)=><div className="space-y-1"><Label htmlFor={"skip-"+key}>Skip / Not required — reason</Label><Input id={"skip-"+key} value={exceptions[key]||""} maxLength={500} placeholder="Explain why this item is not required" onChange={e=>{setExceptions(x=>({...x,[key]:e.target.value}));setConfirmed(false);}}/></div>;
@@ -60,9 +61,9 @@ export default function AssistedKycIntake({customers,onSaved}:{customers:Custome
   setBusy(true);setStatus("Reading documents…");
   try {
    const next:Partial<Details>={};
-   if(files.nrc){
+   if(files["nrc-front"]){
     const {parseNRC}=await import("@/services/idDocumentParsingService");
-    const result=await parseNRC(files.nrc);
+    const result=await parseNRC(files["nrc-front"]);
     if(result.full_name)next.fullName=result.full_name;
     if(result.document_number)next.nrcNumber=result.document_number;
    }
@@ -109,18 +110,18 @@ export default function AssistedKycIntake({customers,onSaved}:{customers:Custome
     let cached=uploaded.current[slot.key];
     if(!cached||cached.file!==file||cached.employee!==details.employeeNumber){
      setStatus("Uploading "+slot.label+"…");
-     const isPayslipPdf=slot.kind==="payslip"&&file.type==="application/pdf";
-     const body=isPayslipPdf?new FormData():file;
-     if(body instanceof FormData){body.set("file",file);body.set("employeeNumber",details.employeeNumber.trim());body.set("payPeriod",slot.period!);}
-     const {data,error}=await supabase.functions.invoke("upload-kyc-document?kind="+slot.kind+"&target_user_id="+encodeURIComponent(id),{body,headers:isPayslipPdf?undefined:{"Content-Type":file.type}});
+     const isPdf=file.type==="application/pdf";
+     const body=isPdf?new FormData():file;
+     if(body instanceof FormData){body.set("file",file);body.set("employeeNumber",details.employeeNumber.trim());if(slot.period)body.set("payPeriod",slot.period);}
+     const {data,error}=await supabase.functions.invoke("upload-kyc-document?kind="+slot.kind+"&target_user_id="+encodeURIComponent(id),{body,headers:isPdf?undefined:{"Content-Type":file.type}});
      if(error||!data?.path){
       let code="";try{code=(await error?.context?.json())?.error||"";}catch{/* unavailable */}
-      const messages:Record<string,string>={PAYSLIP_EMPLOYEE_OR_MONTH_NOT_FOUND:"The PDF does not contain a readable payslip for this employee and selected month.",PAYSLIP_PASSWORD_OR_PDF_INVALID:"The employee number could not unlock this PDF. Check the number, including leading zeros.",PAYSLIP_EMPLOYEE_AND_MONTH_REQUIRED:"Enter the employee number before uploading a payslip PDF."};
+      const messages:Record<string,string>={DOCUMENT_EMPLOYEE_NUMBER_REQUIRED:"Enter the employee number before uploading a password-protected PDF.",DOCUMENT_PASSWORD_OR_PDF_INVALID:"The employee number could not unlock this PDF. Check the number, including leading zeros.",PAYSLIP_EMPLOYEE_OR_MONTH_NOT_FOUND:"The PDF does not contain a readable payslip for this employee and selected month.",PAYSLIP_PASSWORD_OR_PDF_INVALID:"The employee number could not unlock this PDF. Check the number, including leading zeros.",PAYSLIP_EMPLOYEE_AND_MONTH_REQUIRED:"Enter the employee number before uploading a payslip PDF."};
       throw new Error(slot.label+": "+(messages[code]||"Upload failed. Check the document and retry."));
      }
      cached={file,path:data.path,employee:details.employeeNumber};uploaded.current[slot.key]=cached;
     }
-    documents.push({document_type:slot.type,storage_path:cached.path,pay_period:slot.period??null});
+    documents.push({document_type:slot.type,document_side:slot.side??null,storage_path:cached.path,pay_period:slot.period??null});
    }
    setStatus("Saving documents for review…");
    const {error}=await untypedDb.rpc("submit_assisted_kyc",{_user_id:id,_details:details,_documents:documents,_expected_revision:expectedRevision,_exceptions:skipReasons});
@@ -143,8 +144,8 @@ export default function AssistedKycIntake({customers,onSaved}:{customers:Custome
     const file=e.target.files?.[0];if(!file)return;
     if(!["application/pdf","image/png","image/jpeg"].includes(file.type)||!file.size||file.size>5*1024*1024){toast.error("Use PDF, PNG or JPEG files up to 5 MB.");e.target.value="";return;}
     setFiles(f=>({...f,[slot.key]:file}));delete uploaded.current[slot.key];setConfirmed(false);
-   }}/>{files[slot.key]&&<p className="text-xs text-muted-foreground">{files[slot.key].name}</p>}{!files[slot.key]&&reasonInput("doc:"+slot.type+(slot.period?":"+slot.period:""))}</div>)}</div>
-   <Button type="button" variant="outline" disabled={!files.nrc&&!requestSlots.some(s=>s.type==="PAYSLIP"&&files[s.key])} onClick={()=>void extract()}>Extract profile details</Button>
+   }}/>{files[slot.key]&&<p className="text-xs text-muted-foreground">{files[slot.key].name}</p>}{!files[slot.key]&&reasonInput("doc:"+slot.type+(slot.side?":"+slot.side:"")+(slot.period?":"+slot.period:""))}</div>)}</div>
+   <Button type="button" variant="outline" disabled={!files["nrc-front"]&&!files["nrc-back"]&&!requestSlots.some(s=>s.type==="PAYSLIP"&&files[s.key])} onClick={()=>void extract()}>Extract profile details</Button>
    <div className="grid gap-4 md:grid-cols-2">{(Object.keys(labels) as (keyof Details)[]).map(key=><div key={key}><Label htmlFor={"assisted-"+key}>{labels[key]}</Label><Input id={"assisted-"+key} maxLength={key==="employer"?150:key==="phone"?20:key==="fullName"?100:50} value={details[key]} onChange={e=>change(key,e.target.value)}/> {!details[key].trim()&&reasonInput("field:"+key)}</div>)}</div>
    <label className="flex items-start gap-2 text-sm"><input type="checkbox" checked={confirmed} onChange={e=>setConfirmed(e.target.checked)}/>I checked the customer details and document months against the originals.</label>
    <p className="text-xs text-muted-foreground">Document extraction suggests fields for review. Uploading does not verify authenticity, record the customer's signature, or authorise subscription deductions or lender sharing.</p>

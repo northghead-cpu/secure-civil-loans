@@ -9,12 +9,13 @@ const requestApi = "44444444-4444-4444-8444-444444444444";
 const fingerprint = "a".repeat(64);
 const sha = "b".repeat(64);
 const docs = [
-  ["55555555-5555-4555-8555-555555555551", "NRC", null],
-  ["55555555-5555-4555-8555-555555555552", "GOV_ID", null],
-  ["55555555-5555-4555-8555-555555555553", "INTRODUCTORY_LETTER", null],
-  ["55555555-5555-4555-8555-555555555554", "PAYSLIP", "2026-08-01"],
-  ["55555555-5555-4555-8555-555555555555", "PAYSLIP", "2026-09-01"],
-  ["55555555-5555-4555-8555-555555555556", "PAYSLIP", "2026-10-01"],
+  ["55555555-5555-4555-8555-555555555551", "NRC", null, "FRONT"],
+  ["55555555-5555-4555-8555-555555555552", "NRC", null, "BACK"],
+  ["55555555-5555-4555-8555-555555555553", "BANK_STATEMENT", null, null],
+  ["55555555-5555-4555-8555-555555555554", "INTRODUCTORY_LETTER", null, null],
+  ["55555555-5555-4555-8555-555555555555", "PAYSLIP", "2026-08-01", null],
+  ["55555555-5555-4555-8555-555555555556", "PAYSLIP", "2026-09-01", null],
+  ["55555555-5555-4555-8555-555555555557", "PAYSLIP", "2026-10-01", null],
 ];
 const objects = docs.map((_, i) => `66666666-6666-4666-8666-66666666666${i+1}`);
 let checks = 0;
@@ -48,6 +49,7 @@ try {
     );
     create table public.kyc_documents(
       id uuid primary key,user_id uuid not null,document_type text not null,
+      document_side text,
       pay_period date,storage_path text not null,validation_status text not null
     );
     create table storage.objects(
@@ -60,11 +62,11 @@ try {
   `);
 
   for (let i = 0; i < docs.length; i++) {
-    const [id,type,period] = docs[i];
+    const [id,type,period,side] = docs[i];
     await db.query(`
-      insert into public.kyc_documents(id,user_id,document_type,pay_period,storage_path,validation_status)
-      values ($1,$2,$3,$4,$5,'VALID')
-    `, [id,user,type,period,`${user}/${i+1}.pdf`]);
+      insert into public.kyc_documents(id,user_id,document_type,document_side,pay_period,storage_path,validation_status)
+      values ($1,$2,$3,$4,$5,$6,'VALID')
+    `, [id,user,type,side,period,`${user}/${i+1}.pdf`]);
     await db.query(`
       insert into storage.objects(id,bucket_id,name,version,metadata)
       values ($1,'kyc-documents',$2,'object-v1','{"size":1024}'::jsonb)
@@ -79,8 +81,8 @@ try {
         'source_fingerprint','${fingerprint}',
         'documents',(
           select jsonb_agg(jsonb_build_object(
-            'id',o.id,'version',o.version,'path',d.storage_path,
-            'type',d.document_type,'period',d.pay_period,
+            'document_id',d.id,'id',o.id,'version',o.version,'path',d.storage_path,
+            'type',d.document_type,'side',d.document_side,'period',d.pay_period,
             'size',(o.metadata->>'size')::bigint
           ) order by d.document_type,d.pay_period,d.id)
           from public.kyc_documents d
@@ -127,7 +129,7 @@ try {
         'source_fingerprint','${fingerprint}',
         'documents',(
           select jsonb_agg(jsonb_build_object(
-            'id',o.id,'version',o.version,'path',d.storage_path,
+            'document_id',d.id,'id',o.id,'version',o.version,'path',d.storage_path,
             'type',d.document_type,'period',d.pay_period,
             'size',(o.metadata->>'size')::bigint
           ) order by d.document_type,d.pay_period,d.id)
@@ -140,12 +142,13 @@ try {
     $$;
   `);
 
-  const items = docs.map(([documentId,type,period],i)=>({
+  const items = docs.map(([documentId,type,period,side],i)=>({
     document_id:documentId,
     storage_object_id:objects[i],
     storage_object_version:"object-v1",
     sha256:sha,
     document_type:type,
+    document_side:side,
     pay_period:period,
     size_bytes:1024
   }));
@@ -166,8 +169,8 @@ try {
     "select public.validate_marketplace_document_share_grant($1,'portal') as result",
     [portal.grant_id]
   )).rows[0].result;
-  pass("portal grant revalidates the current handoff and six exact document versions",
-    portalCheck.document_count===6 && portalCheck.source_fingerprint===fingerprint);
+  pass("portal grant revalidates the current handoff and seven exact document versions",
+    portalCheck.document_count===7 && portalCheck.source_fingerprint===fingerprint);
 
   const api = await issue("api",requestApi);
   pass("API grant is independently scoped from portal grant",api.access_channel==="api" && api.grant_id!==portal.grant_id);

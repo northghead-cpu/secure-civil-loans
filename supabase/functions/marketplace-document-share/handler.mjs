@@ -80,7 +80,7 @@ export function makeDocumentShare({
 
         const handoffId = body.reference.slice(4);
         const source = await context(handoffId, lenders[0]);
-        if (!source || !Array.isArray(source.documents) || source.documents.length !== 6 ||
+        if (!source || !Array.isArray(source.documents) || source.documents.length !== 7 ||
           !/^[a-f0-9]{64}$/.test(source.source_fingerprint || "")
         ) return fail(409, "VERIFIED_SOURCE_REQUIRED");
 
@@ -95,7 +95,8 @@ export function makeDocumentShare({
           if (
             !UUID.test(document.document_id || "") ||
             !UUID.test(document.id || "") ||
-            !["NRC", "GOV_ID", "PAYSLIP", "INTRODUCTORY_LETTER"].includes(document.type) ||
+            !["NRC", "BANK_STATEMENT", "PAYSLIP", "INTRODUCTORY_LETTER"].includes(document.type) ||
+            (document.type === "NRC" ? !["FRONT", "BACK"].includes(document.side) : document.side !== null && document.side !== undefined) ||
             typeof document.path !== "string" ||
             !document.path.startsWith(ownerPrefix + "/") ||
             !/\.(pdf|png|jpe?g)$/.test(document.path) ||
@@ -122,6 +123,7 @@ export function makeDocumentShare({
             storage_object_version: document.version,
             sha256: digest,
             document_type: document.type,
+            document_side: document.side ?? null,
             pay_period: document.period,
             size_bytes: document.size,
           });
@@ -131,7 +133,9 @@ export function makeDocumentShare({
           acc[item.document_type] = (acc[item.document_type] || 0) + 1;
           return acc;
         }, {});
-        if (counts.NRC !== 1 || counts.GOV_ID !== 1 || counts.INTRODUCTORY_LETTER !== 1 || counts.PAYSLIP !== 3)
+        if (counts.NRC !== 2 || counts.BANK_STATEMENT !== 1 || counts.INTRODUCTORY_LETTER !== 1 || counts.PAYSLIP !== 3 ||
+          items.filter((item) => item.document_type === "NRC" && item.document_side === "FRONT").length !== 1 ||
+          items.filter((item) => item.document_type === "NRC" && item.document_side === "BACK").length !== 1)
           return fail(409, "DOCUMENT_INVENTORY_INCOMPLETE");
 
         result = await issue(

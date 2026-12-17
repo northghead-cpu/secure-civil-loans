@@ -4,6 +4,7 @@ export type KycDocumentType = "NRC" | "GOV_ID" | "PAYSLIP" | "INTRODUCTORY_LETTE
 
 export interface KycDocumentUpload {
   documentType: KycDocumentType;
+  documentSide?: "FRONT" | "BACK";
   storagePath: string;
   payPeriod?: string;
   ocrPeriod?: string | null;
@@ -13,6 +14,7 @@ export interface KycDocumentUpload {
 export interface KycDocumentRecord {
   user_id: string;
   document_type: KycDocumentType;
+  document_side?: "FRONT" | "BACK";
   storage_path: string;
   pay_period?: string;
   ocr_period?: string | null;
@@ -27,7 +29,7 @@ export const buildKycDocumentRecords = ({
   userId: string;
   uploads: KycDocumentUpload[];
 }): KycDocumentRecord[] =>
-  uploads.map(({ documentType, storagePath, payPeriod, ocrPeriod, ocrConfidence }) => {
+  uploads.map(({ documentType, documentSide, storagePath, payPeriod, ocrPeriod, ocrConfidence }) => {
     const detected = documentType === "PAYSLIP" && !payPeriod ? parseOcrPayslipPeriod(ocrPeriod) : null;
     const resolvedPayPeriod = payPeriod ?? (detected ? `${detected.key}-01` : undefined);
 
@@ -38,6 +40,7 @@ export const buildKycDocumentRecords = ({
     return {
       user_id: userId,
       document_type: documentType,
+      ...(documentSide ? { document_side: documentSide } : {}),
       storage_path: storagePath,
       ...(resolvedPayPeriod ? { pay_period: resolvedPayPeriod } : {}),
       ...(ocrPeriod ? { ocr_period: ocrPeriod } : {}),

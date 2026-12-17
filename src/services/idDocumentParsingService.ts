@@ -316,4 +316,22 @@ const parseIDDocument = async (
   }
 };
 
+export const parseNRCText = (rawText: string): IDParseResult => {
+  const text = rawText.slice(0, 100_000);
+  const document_number = extractNrcNumber(text);
+  const full_name = extractDocumentName(text);
+  return {
+    full_name,
+    document_number,
+    date_of_birth: extractDateOfBirth(text),
+    expiry_date: extractExpiryDate(text),
+    gender: extractGender(text),
+    nationality: extractNationality(text),
+    raw_text: text,
+    confidence: 0,
+    success: Boolean(full_name || document_number),
+    ...(!full_name && !document_number ? { error: "No readable NRC fields found in PDF text" } : {}),
+  };
+};
+
 export default { parseNRC, parseGovernmentID };

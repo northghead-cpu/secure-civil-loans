@@ -1,4 +1,4 @@
-import { selectPayslipMonth } from "./payslip-pdf.ts";
+import { extractPdfText, selectPayslipMonth, unlockPdf } from "./payslip-pdf.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.50.0";
 import { corsHeadersFor } from "../_shared/cors.ts";
 import { RequestError, readBoundedBytes } from "../_shared/request-security.ts";
@@ -24,7 +24,7 @@ Deno.serve(async (req: Request) => {
     const target=new URL(req.url).searchParams.get("target_user_id");
     const ownerId=target??user.id;
     const kind=new URL(req.url).searchParams.get("kind");
-    if(!["nrc","payslip","introductory-letter","bank-statement"].includes(kind??""))return json(400,{error:"INVALID_DOCUMENT_KIND"});
+    if(!["nrc","nrc-front","nrc-back","payslip","introductory-letter","bank-statement"].includes(kind??""))return json(400,{error:"INVALID_DOCUMENT_KIND"});
     if(kind==="bank-statement"&&!target)return json(403,{error:"UPLOAD_NOT_AUTHORIZED"});
     const checkTarget=()=>kind==="bank-statement"
       ? client.rpc("require_manual_bank_statement_target",{_user_id:target!})
@@ -35,7 +35,7 @@ Deno.serve(async (req: Request) => {
     if(targetError)return json(403,{error:"UPLOAD_NOT_AUTHORIZED"});
     if(req.headers.get("content-encoding") && req.headers.get("content-encoding")!=="identity")return json(415,{error:"CONTENT_ENCODING_NOT_SUPPORTED"});
     let mime=req.headers.get("content-type")?.split(";")[0].trim().toLowerCase()??"";
-    const multipart=mime==="multipart/form-data" && kind==="payslip";
+    const multipart=mime==="multipart/form-data";
     if(!multipart&&!["application/pdf","image/jpeg","image/png"].includes(mime))return json(415,{error:"UNSUPPORTED_DOCUMENT_TYPE"});
     const admin=createClient(url,Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!,{auth:{persistSession:false,autoRefreshToken:false}});
     const {data:quota,error:quotaError}=await admin.rpc("consume_edge_request",{p_user_id:user.id,p_function_name:"upload-kyc-document",p_nonce:crypto.randomUUID()});
@@ -47,12 +47,23 @@ Deno.serve(async (req: Request) => {
       const body=await readBoundedBytes(req,MAX_DOCUMENT_BYTES+8192,10000);
       const form=await new Response(new Uint8Array(body).buffer,{headers:{"Content-Type":req.headers.get("content-type")!}}).formData();
       const file=form.get("file");
-      if(!(file instanceof File)||file.type!=="application/pdf")return json(400,{error:"PAYSLIP_PDF_REQUIRED"});
+      if(!(file instanceof File)||file.type!=="application/pdf")return json(400,{error:"PDF_FILE_REQUIRED"});
       employee=String(form.get("employeeNumber")??"").trim();
       period=String(form.get("payPeriod")??"");
       input=new Uint8Array(await file.arrayBuffer());mime="application/pdf";
     }else input=await readBoundedBytes(req,MAX_DOCUMENT_BYTES,10000);
-    const document=multipart?await selectPayslipMonth(input,employee,period):await validateDocument(input,mime);
+    const document=multipart&&kind==="payslip"
+      ? await selectPayslipMonth(input,employee,period)
+      : multipart
+        ? await validateDocument(await unlockPdf(input,employee),"application/pdf")
+        : await validateDocument(input,mime);
+    if(new URL(req.url).searchParams.get("extract_only")==="1"){
+      if(!multipart||mime!=="application/pdf")return json(415,{error:"PDF_REQUIRED_FOR_TEXT_EXTRACTION"});
+      const {error:extractAccessError}=await checkTarget();
+      if(extractAccessError)return json(403,{error:"UPLOAD_NOT_AUTHORIZED"});
+      const extractedText=await extractPdfText(document.bytes);
+      return json(200,{text:extractedText,extraction:"PDF_TEXT",manual_review_required:!extractedText.trim()});
+    }
     const {error:changedAccess}=await checkTarget();
     if(changedAccess)return json(403,{error:"UPLOAD_NOT_AUTHORIZED"});
     const path=`${ownerId}/${kind}-${Date.now()}.${document.extension}`;

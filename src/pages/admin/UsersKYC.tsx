@@ -24,6 +24,7 @@ type Profile = {
   user_id: string;
   full_name: string | null;
   nrc_number: string | null;
+  employee_number: string | null;
   kyc_status: string | null;
   kyc_submitted_at: string | null;
   kyc_signature: string | null;
@@ -32,6 +33,7 @@ type Profile = {
 type Document = {
   id: string;
   document_type: string;
+  document_side: string | null;
   storage_path: string;
   validation_status: string;
   pay_period: string | null;
@@ -87,7 +89,7 @@ export default function UsersKYC() {
           untypedDb
             .from("profiles")
             .select(
-              "user_id,full_name,nrc_number,kyc_status,kyc_submitted_at,kyc_signature,kyc_review_revision",
+              "user_id,full_name,nrc_number,employee_number,kyc_status,kyc_submitted_at,kyc_signature,kyc_review_revision",
             )
             .order("user_id")
             .range(from, to),
@@ -115,7 +117,7 @@ export default function UsersKYC() {
       untypedDb
         .from("kyc_documents")
         .select(
-          "id,document_type,storage_path,validation_status,pay_period,rejection_reason,intake_source",
+          "id,document_type,document_side,storage_path,validation_status,pay_period,rejection_reason,intake_source",
         )
         .eq("user_id", selected.user_id)
         .order("id")
@@ -259,6 +261,7 @@ export default function UsersKYC() {
               {canPerformIntake && !["COMPLETED", "VERIFIED"].includes(selected.kyc_status || "") && (
                 <ManualBankStatementUpload
                   userId={selected.user_id}
+                  employeeNumber={selected.employee_number}
                   onUploaded={() => setDocumentRefreshVersion((version) => version + 1)}
                 />
               )}
@@ -274,7 +277,7 @@ export default function UsersKYC() {
                   {documents.map((d) => (
                     <div key={d.id} className="rounded border p-3">
                       <p>
-                        {d.document_type} {d.pay_period} · {d.validation_status}
+                        {d.document_type}{d.document_side ? " · " + d.document_side : ""} {d.pay_period} · {d.validation_status}
                       </p>
                       {d.intake_source === "super_admin_assisted" && <p className="text-xs text-muted-foreground">Uploaded on behalf of the customer by a super admin.</p>}
                       {d.rejection_reason && (

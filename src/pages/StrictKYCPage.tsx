@@ -62,7 +62,8 @@ const StrictKYCPage = () => {
   const [dateError, setDateError] = useState(false);
   const [dateAttempt, setDateAttempt] = useState(0);
   const [applicationDate, setApplicationDate] = useState<Date | null>(null);
-  const [nrcFile, setNrcFile] = useState<File | null>(null);
+  const [nrcFrontFile, setNrcFrontFile] = useState<File | null>(null);
+  const [nrcBackFile, setNrcBackFile] = useState<File | null>(null);
   const [nrcResult, setNrcResult] = useState<IDParseResult | null>(null);
   const [payslips, setPayslips] = useState<PayslipSlot[]>([
     emptySlot(),
@@ -151,38 +152,49 @@ const StrictKYCPage = () => {
     requiredPeriods.every((p) => acceptedPeriodKeys.includes(p.key));
   const progress = (currentStep / 3) * 100;
 
-  const handleIdentity = async (file: File | null) => {
+  const handleIdentity = async (side: "FRONT" | "BACK", file: File | null) => {
     if (!file) return;
-    setNrcFile(null);
+    const setSideFile = side === "FRONT" ? setNrcFrontFile : setNrcBackFile;
+    setSideFile(null);
     setNrcResult(null);
-    if (file.size > MAX_FILE_BYTES) {
-      toast.error("NRC document exceeds the 5MB limit.");
-      return;
-    }
-    if (!ALLOWED_UPLOAD_TYPES.has(file.type)) {
-      toast.error("Use a JPG or PNG for OCR. Convert PDF pages to images before uploading.");
+    if (file.size > MAX_FILE_BYTES) { toast.error("NRC document exceeds the 5MB limit."); return; }
+    if (!(ALLOWED_UPLOAD_TYPES.has(file.type) || file.type === "application/pdf")) { toast.error("Use a PDF, JPG or PNG file."); return; }
+    setSideFile(file);
+    if (file.type === "application/pdf") {
+      try {
+        const body = new FormData();
+        body.set("file", file);
+        body.set("employeeNumber", formData.employeeNumber.trim());
+        const kind = side === "FRONT" ? "nrc-front" : "nrc-back";
+        const { data, error } = await supabase.functions.invoke("upload-kyc-document?kind=" + kind + "&extract_only=1", { body });
+        if (error) throw error;
+        const result = parseNRCText(String(data?.text ?? ""));
+        if (result.success) {
+          setNrcResult(result);
+          setFormData((current) => ({
+            ...current,
+            fullName: current.fullName || result.full_name || "",
+            nrcNumber: current.nrcNumber || result.document_number || "",
+          }));
+          toast.success("PDF opened using the employee number; readable NRC text extracted.");
+        } else {
+          toast.warning("PDF opened, but no readable NRC text was found. The original is retained for staff review.");
+        }
+      } catch (error) {
+        const message = error instanceof Error ? error.message : "PDF text extraction failed";
+        toast.warning("PDF retained for staff review. " + message);
+      }
       return;
     }
     setParsingIdentity(true);
     try {
       const result = await parseNRC(file);
-      if (!result.success) {
-        toast.error("NRC OCR could not validate this document.");
-        return;
-      }
-      setNrcFile(file);
+      if (!result.success) { toast.warning("NRC image retained. OCR could not read it; staff will review the original."); return; }
       setNrcResult(result);
-      setFormData((current) => ({
-        ...current,
-        fullName: current.fullName || result.full_name || "",
-        nrcNumber: current.nrcNumber || result.document_number || "",
-      }));
+      setFormData((current) => ({ ...current, fullName: current.fullName || result.full_name || "", nrcNumber: current.nrcNumber || result.document_number || "" }));
       toast.success("NRC received and OCR-checked.");
-    } catch {
-      toast.error("NRC OCR failed. The document was not accepted.");
-    } finally {
-      setParsingIdentity(false);
-    }
+    } catch { toast.warning("NRC image retained for staff review because OCR failed."); }
+    finally { setParsingIdentity(false); }
   };
 
   const handlePayslip = async (index: number, file: File | null) => {
@@ -295,8 +307,8 @@ const StrictKYCPage = () => {
       );
       return;
     }
-    if (!nrcFile) {
-      toast.error("Your NRC document is required.");
+    if (!nrcFrontFile || !nrcBackFile) {
+      toast.error("Both the front and back of your NRC are required.");
       return;
     }
     if (!allPeriodsPresent) {
@@ -341,9 +353,11 @@ const StrictKYCPage = () => {
     setSubmitting(true);
     try {
       const files = [
-        { documentType: "NRC" as const, field: "nrc", file: nrcFile },
+        { documentType: "NRC" as const, documentSide: "FRONT" as const, field: "nrc-front", file: nrcFrontFile },
+        { documentType: "NRC" as const, documentSide: "BACK" as const, field: "nrc-back", file: nrcBackFile },
         ...payslips.map((slot) => ({
           documentType: "PAYSLIP" as const,
+          documentSide: undefined,
           field: "payslip",
           file: slot.file!,
           ocrPeriod: slot.result?.pay_period ?? null,
@@ -351,6 +365,7 @@ const StrictKYCPage = () => {
         })),
         {
           documentType: "INTRODUCTORY_LETTER" as const,
+          documentSide: undefined,
           field: "introductory-letter",
           file: introductoryLetter,
         },
@@ -359,7 +374,9 @@ const StrictKYCPage = () => {
       for (const document of files) {
         const { data, error } = await supabase.functions.invoke(
           `upload-kyc-document?kind=${encodeURIComponent(document.field)}`,
-          { body: document.file, headers: { "Content-Type": document.file.type } },
+          document.file.type === "application/pdf"
+            ? (() => { const body = new FormData(); body.set("file", document.file); body.set("employeeNumber", formData.employeeNumber.trim()); if (document.ocrPeriod) body.set("payPeriod", document.ocrPeriod); return { body }; })()
+            : { body: document.file, headers: { "Content-Type": document.file.type } },
         );
         if (error || typeof data?.path !== "string") {
           const formats = document.field === "introductory-letter"
@@ -372,8 +389,9 @@ const StrictKYCPage = () => {
       const documentRecords = buildKycDocumentRecords({
         userId: user.id,
         uploads: uploadedDocuments.map(
-          ({ documentType, storagePath, ocrPeriod, ocrConfidence }) => ({
+          ({ documentType, documentSide, storagePath, ocrPeriod, ocrConfidence }) => ({
             documentType,
+            documentSide,
             storagePath,
             ocrPeriod,
             ocrConfidence,
@@ -442,7 +460,7 @@ const StrictKYCPage = () => {
                   Verify your NRC. Riverbanc admins upload the bank statement for your verification.
                 </p>
                 <p className="text-sm text-muted-foreground mt-2">
-                  Use JPG or PNG images up to 5MB for OCR. Convert PDF pages to images first. Review and correct any suggested details.
+                  Upload both sides as PDF, JPG or PNG (up to 5MB). Images are OCR-checked; unreadable files remain available for staff review.
                 </p>
               </div>
               <div className="grid md:grid-cols-2 gap-4">
@@ -482,27 +500,21 @@ const StrictKYCPage = () => {
                 />
               </div>
               <div className="grid md:grid-cols-2 gap-4">
-                <div className="rounded-xl border border-border/60 p-4">
-                  <Label>NRC document</Label>
-                  <label className="mt-2 border-2 border-dashed border-border rounded-xl p-5 text-center cursor-pointer block focus-within:ring-2 focus-within:ring-ring">
-                    <input
-                      type="file"
-                      accept=".png,.jpg,.jpeg"
-                      className="sr-only"
-                      onChange={(e) =>
-                        handleIdentity(e.target.files?.[0] || null)
-                      }
-                    />
-                    <Upload className="w-8 h-8 mx-auto mb-2 text-muted-foreground" />
-                    {nrcFile ? (
-                      <p className="text-sm font-medium">{nrcFile.name}</p>
-                    ) : (
-                      <p className="text-sm text-muted-foreground">
-                        Upload NRC
-                      </p>
-                    )}
-                  </label>
-                </div>
+                {(["FRONT", "BACK"] as const).map((side) => {
+                  const selectedFile = side === "FRONT" ? nrcFrontFile : nrcBackFile;
+                  return (
+                    <div key={side} className="rounded-xl border border-border/60 p-4">
+                      <Label>NRC {side === "FRONT" ? "front" : "back"}</Label>
+                      <label className="mt-2 border-2 border-dashed border-border rounded-xl p-5 text-center cursor-pointer block focus-within:ring-2 focus-within:ring-ring">
+                        <input type="file" accept=".pdf,.png,.jpg,.jpeg" className="sr-only"
+                          onChange={(e) => handleIdentity(side, e.target.files?.[0] || null)} />
+                        <Upload className="w-8 h-8 mx-auto mb-2 text-muted-foreground" />
+                        {selectedFile ? <p className="text-sm font-medium">{selectedFile.name}</p> :
+                          <p className="text-sm text-muted-foreground">Upload NRC {side.toLowerCase()}</p>}
+                      </label>
+                    </div>
+                  );
+                })}
               </div>
               {parsingIdentity && (
                 <p className="text-sm text-muted-foreground">
@@ -510,7 +522,7 @@ const StrictKYCPage = () => {
                 </p>
               )}
               <Button
-                disabled={!nrcFile || parsingIdentity}
+                disabled={!nrcFrontFile || !nrcBackFile || parsingIdentity}
                 onClick={() => setCurrentStep(2)}
               >
                 Continue <ArrowRight className="w-4 h-4" />

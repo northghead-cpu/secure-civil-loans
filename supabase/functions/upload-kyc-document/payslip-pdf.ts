@@ -31,9 +31,10 @@ export function pageMatches(text:string,employee:string,period:string):boolean {
   return year+"-"+month+"-01"===period;
  });
 }
-export async function unlockPayslip(bytes:Uint8Array,employee:string):Promise<Uint8Array>{
+export async function unlockPdf(bytes:Uint8Array,employee:string):Promise<Uint8Array>{
  try{await PDFDocument.load(bytes,{ignoreEncryption:false});return bytes;}catch{
   // The only attempted password is the entered employee number. No logs or persistence.
+  if(!/^[A-Za-z0-9/-]{3,50}$/.test(employee))throw new RequestError(422,"DOCUMENT_EMPLOYEE_NUMBER_REQUIRED");
   const qpdf=await createQpdfModule();
   try{
    qpdf.FS.writeFile("/input.pdf",bytes);
@@ -42,14 +43,25 @@ export async function unlockPayslip(bytes:Uint8Array,employee:string):Promise<Ui
    const result=new Uint8Array(qpdf.FS.readFile("/output.pdf"));
    if(result.length>MAX_DOCUMENT_BYTES)throw new RequestError(413,"DOCUMENT_SIZE_LIMIT");
    return result;
-  }catch{throw new RequestError(422,"PAYSLIP_PASSWORD_OR_PDF_INVALID");}
+  }catch{throw new RequestError(422,"DOCUMENT_PASSWORD_OR_PDF_INVALID");}
   finally{for(const p of ["/input.pdf","/output.pdf"]){try{qpdf.FS.unlink(p);}catch{/* absent */}}}
  }
 }
+export async function extractPdfText(bytes:Uint8Array):Promise<string>{
+ const proxy=await getDocumentProxy(bytes.slice(),{maxImageSize:4_000_000});
+ try{
+  const extracted=await extractText(proxy,{mergePages:false});
+  const pages=Array.isArray(extracted.text)?extracted.text:[String(extracted.text??"")];
+  return pages.join("\n").slice(0,100_000);
+ }finally{
+  try{await proxy.destroy();}catch{/* release is best-effort */}
+ }
+}
+export const unlockPayslip = unlockPdf;
 export async function selectPayslipMonth(bytes:Uint8Array,employee:string,period:string){
  if(!/^[A-Za-z0-9/-]{3,50}$/.test(employee)||!/^\d{4}-(0[1-9]|1[0-2])-01$/.test(period))throw new RequestError(400,"PAYSLIP_EMPLOYEE_AND_MONTH_REQUIRED");
  if(!bytes.length||bytes.length>MAX_DOCUMENT_BYTES)throw new RequestError(413,"DOCUMENT_SIZE_LIMIT");
- const clean=await validateDocument(await unlockPayslip(bytes,employee),"application/pdf");
+ const clean=await validateDocument(await unlockPdf(bytes,employee),"application/pdf");
  const proxy=await getDocumentProxy(clean.bytes.slice(),{maxImageSize:4_000_000});
  try{
   if(proxy.numPages>36)throw new RequestError(422,"PAYSLIP_PAGE_LIMIT");

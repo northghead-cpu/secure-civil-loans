@@ -56,7 +56,7 @@ const statusColors: Record<string, string> = {
 };
 // File requests remain allowlisted. Storage RLS is still authoritative.
 const KYC_FILE_NAME_PATTERN =
-  /^(?:nrc|gov-id|payslip|introductory-letter)-\d{13}\.(?:pdf|png|jpe?g)$/i;
+  /^(?:nrc|nrc-front|nrc-back|gov-id|payslip|introductory-letter|bank-statement)-\d{13}\.(?:pdf|png|jpe?g)$/i;
 const isValidKycFileName = (name: string): boolean =>
   !name.includes("/") &&
   !name.includes("\\") &&
