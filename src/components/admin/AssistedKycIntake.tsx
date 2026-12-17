@@ -116,7 +116,7 @@ export default function AssistedKycIntake({customers,onSaved}:{customers:Custome
      const {data,error}=await supabase.functions.invoke("upload-kyc-document?kind="+slot.kind+"&target_user_id="+encodeURIComponent(id),{body,headers:isPdf?undefined:{"Content-Type":file.type}});
      if(error||!data?.path){
       let code="";try{code=(await error?.context?.json())?.error||"";}catch{/* unavailable */}
-      const messages:Record<string,string>={PAYSLIP_EMPLOYEE_OR_MONTH_NOT_FOUND:"The PDF does not contain a readable payslip for this employee and selected month.",PAYSLIP_PASSWORD_OR_PDF_INVALID:"The employee number could not unlock this PDF. Check the number, including leading zeros.",PAYSLIP_EMPLOYEE_AND_MONTH_REQUIRED:"Enter the employee number before uploading a payslip PDF."};
+      const messages:Record<string,string>={DOCUMENT_EMPLOYEE_NUMBER_REQUIRED:"Enter the employee number before uploading a password-protected PDF.",DOCUMENT_PASSWORD_OR_PDF_INVALID:"The employee number could not unlock this PDF. Check the number, including leading zeros.",PAYSLIP_EMPLOYEE_OR_MONTH_NOT_FOUND:"The PDF does not contain a readable payslip for this employee and selected month.",PAYSLIP_PASSWORD_OR_PDF_INVALID:"The employee number could not unlock this PDF. Check the number, including leading zeros.",PAYSLIP_EMPLOYEE_AND_MONTH_REQUIRED:"Enter the employee number before uploading a payslip PDF."};
       throw new Error(slot.label+": "+(messages[code]||"Upload failed. Check the document and retry."));
      }
      cached={file,path:data.path,employee:details.employeeNumber};uploaded.current[slot.key]=cached;
