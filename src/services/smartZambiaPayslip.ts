@@ -45,11 +45,17 @@ export function parseSmartZambiaPayslip(text: string, confidence: number): Smart
   const payLine = payIndex < 0 ? "" : lines.slice(payIndex, payIndex + 2).join(" ");
   const date = payLine.match(/\b(\d{4})-(\d{2})-(\d{2})\b/);
   let period: string | null = null;
+  let invalidPayDate = false;
   if (date) {
     const [year, month, day] = date.slice(1).map(Number);
     const parsed = new Date(Date.UTC(year, month - 1, day));
-    if (year >= 1900 && year <= 2200 && parsed.getUTCFullYear() === year && parsed.getUTCMonth() === month - 1 && parsed.getUTCDate() === day) {
+    const validCalendarDate = year >= 1900 && year <= 2200 &&
+      parsed.getUTCFullYear() === year && parsed.getUTCMonth() === month - 1 && parsed.getUTCDate() === day;
+    if (validCalendarDate) {
       period = parsed.toLocaleString("en-GB", { month: "long", year: "numeric", timeZone: "UTC" });
+    } else {
+      invalidPayDate = true;
+      add("INVALID_PAY_DATE", "The PAY MONTH field contains an impossible calendar date. Reject this document and request a corrected original from the issuer.");
     }
   }
   const idIndex = lines.findIndex(line => /EMPLOYEE\s+NO\.?\s+NRC\b/i.test(line));
@@ -67,7 +73,8 @@ export function parseSmartZambiaPayslip(text: string, confidence: number): Smart
   const deductions = total.length === 2 ? Math.abs(total[1]) : null;
   const netPay = net.length === 1 ? net[0] : null;
   if (!Number.isFinite(confidence) || confidence < 70) add("LOW_OCR_CONFIDENCE", "OCR confidence requires manual review.");
-  if (!period || !identifiers || !fullName || gross == null || deductions == null || netPay == null) add("MISSING_FIELDS", "One or more required payroll fields could not be read unambiguously.");
+  if (!period && !invalidPayDate) add("MISSING_PAY_PERIOD", "The PAY MONTH field could not be read unambiguously.");
+  if (!identifiers || !fullName || gross == null || deductions == null || netPay == null) add("MISSING_FIELDS", "One or more required payroll fields could not be read unambiguously.");
   if (gross != null && deductions != null && netPay != null && differs(gross - deductions, netPay)) add("TOTALS_MISMATCH", "Gross earnings minus deductions does not match net pay.");
   if ((gross != null && gross < 0) || (netPay != null && netPay < 0)) add("NEGATIVE_TOTAL", "A negative earnings or net-pay total requires review.");
   const headerIndex = lines.findIndex(line => /Code\s+Description\s+Period\s+Payment\s+Amount\s+Deduction\s+Amount/i.test(line));

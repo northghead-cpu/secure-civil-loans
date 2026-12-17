@@ -43,6 +43,14 @@ describe("Smart Zambia reference extraction and review checks", () => {
     }
     expect(parseSmartZambiaPayslip(referenceText, 20)!.review_flags.map(f => f.code)).toContain("LOW_OCR_CONFIDENCE");
   });
+  it("hard-flags impossible calendar dates, including 31 November, while accepting 30 November", () => {
+    const invalid = parseSmartZambiaPayslip(referenceText.replace("2026-10-31", "2026-11-31"), 94)!;
+    expect(invalid.pay_period).toBeNull();
+    expect(invalid.review_flags.map(f => f.code)).toContain("INVALID_PAY_DATE");
+    const valid = parseSmartZambiaPayslip(referenceText.replace("2026-10-31", "2026-11-30"), 94)!;
+    expect(valid.pay_period).toBe("November 2026");
+    expect(valid.review_flags.map(f => f.code)).not.toContain("INVALID_PAY_DATE");
+  });
   it("does not claim an unrelated layout matches the reference", () => {
     expect(parseSmartZambiaPayslip("Company: Example\nNet Pay: 9000", 94)).toBeNull();
   });
