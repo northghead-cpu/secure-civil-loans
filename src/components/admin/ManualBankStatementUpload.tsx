@@ -10,9 +10,11 @@ const ALLOWED_TYPES = new Set(["application/pdf", "image/jpeg", "image/png"]);
 
 export default function ManualBankStatementUpload({
   userId,
+  employeeNumber,
   onUploaded,
 }: {
   userId: string;
+  employeeNumber: string | null;
   onUploaded: () => void;
 }) {
   const [file, setFile] = useState<File | null>(null);
@@ -29,7 +31,9 @@ export default function ManualBankStatementUpload({
     try {
       const { data, error } = await supabase.functions.invoke(
         `upload-kyc-document?kind=bank-statement&target_user_id=${encodeURIComponent(userId)}`,
-        { body: file, headers: { "Content-Type": file.type } },
+        file.type === "application/pdf"
+          ? (() => { const body = new FormData(); body.set("file", file); body.set("employeeNumber", (employeeNumber ?? "").trim()); return { body }; })()
+          : { body: file, headers: { "Content-Type": file.type } },
       );
       if (error || typeof data?.path !== "string") {
         throw new Error("Bank statement upload failed. Check the file and try again.");
