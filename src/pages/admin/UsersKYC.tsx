@@ -24,6 +24,7 @@ type Profile = {
   user_id: string;
   full_name: string | null;
   nrc_number: string | null;
+  employee_number: string | null;
   kyc_status: string | null;
   kyc_submitted_at: string | null;
   kyc_signature: string | null;
@@ -87,7 +88,7 @@ export default function UsersKYC() {
           untypedDb
             .from("profiles")
             .select(
-              "user_id,full_name,nrc_number,kyc_status,kyc_submitted_at,kyc_signature,kyc_review_revision",
+              "user_id,full_name,nrc_number,employee_number,kyc_status,kyc_submitted_at,kyc_signature,kyc_review_revision",
             )
             .order("user_id")
             .range(from, to),
@@ -259,6 +260,7 @@ export default function UsersKYC() {
               {canPerformIntake && !["COMPLETED", "VERIFIED"].includes(selected.kyc_status || "") && (
                 <ManualBankStatementUpload
                   userId={selected.user_id}
+                  employeeNumber={selected.employee_number}
                   onUploaded={() => setDocumentRefreshVersion((version) => version + 1)}
                 />
               )}
