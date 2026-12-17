@@ -52,7 +52,6 @@ Deno.serve(async (req: Request) => {
       period=String(form.get("payPeriod")??"");
       input=new Uint8Array(await file.arrayBuffer());mime="application/pdf";
     }else input=await readBoundedBytes(req,MAX_DOCUMENT_BYTES,10000);
-    if(multipart&&!/^[A-Za-z0-9/-]{3,50}$/.test(employee))return json(400,{error:"EMPLOYEE_NUMBER_REQUIRED"});
     const document=multipart&&kind==="payslip"
       ? await selectPayslipMonth(input,employee,period)
       : multipart
