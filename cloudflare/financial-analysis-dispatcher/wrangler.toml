@@ -6,7 +6,8 @@ compatibility_date = "2026-12-10"
 crons = ["* * * * *"]
 
 [vars]
-SUPABASE_FUNCTION_URL = "https://zdpeaxkormwjrgllwalz.supabase.co/functions/v1/analyse-financial-documents"
+SUPABASE_FUNCTION_URL = "https://zdpeaxkormwjrgllwalq.supabase.co/functions/v1/analyse-financial-documents"
 
 # Configure separately with: wrangler secret put RIVERBANC_CRON_SECRET
+# The value must match the Supabase Vault secret "riverbanc_cron_secret".
 # Never put the secret in this file or source control.
