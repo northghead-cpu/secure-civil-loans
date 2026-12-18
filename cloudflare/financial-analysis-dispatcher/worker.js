@@ -32,7 +32,7 @@ async function dispatch(env) {
 
   if (
     url.protocol !== "https:" ||
-    url.hostname !== "zdpeaxkormwjrgllwalz.supabase.co" ||
+    url.hostname !== "zdpeaxkormwjrgllwalq.supabase.co" ||
     url.pathname !== "/functions/v1/analyse-financial-documents"
   ) {
     console.error("Financial-analysis endpoint failed its allowlist check.");
