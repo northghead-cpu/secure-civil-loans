@@ -130,7 +130,7 @@ try {
         'documents',(
           select jsonb_agg(jsonb_build_object(
             'document_id',d.id,'id',o.id,'version',o.version,'path',d.storage_path,
-            'type',d.document_type,'period',d.pay_period,
+            'type',d.document_type,'side',d.document_side,'period',d.pay_period,
             'size',(o.metadata->>'size')::bigint
           ) order by d.document_type,d.pay_period,d.id)
           from public.kyc_documents d
