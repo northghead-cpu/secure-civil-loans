@@ -45,7 +45,7 @@ try {
   await db.exec(
     await readFile(
       new URL(
-        "../supabase/migrations/20261118003000_immediate_financial_analysis.sql",
+        "../supabase/migrations/20261117221411_immediate_financial_analysis.sql",
         import.meta.url,
       ),
       "utf8",
