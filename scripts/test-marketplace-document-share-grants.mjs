@@ -98,6 +98,7 @@ try {
     "supabase/migrations/20261203191548_marketplace_document_share_ledger.sql",
     "supabase/migrations/20261203191554_financial_assessment_history.sql",
     "supabase/migrations/20261203191559_marketplace_document_share_grants.sql",
+    "supabase/migrations/20261222214819_align_marketplace_document_sharing_with_seven_document_release.sql",
   ]) {
     const fs = await import("node:fs/promises");
     const sql = await fs.readFile(new URL("../" + path, import.meta.url), "utf8");
