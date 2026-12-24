@@ -19,7 +19,7 @@ BEGIN
  IF NOT EXISTS(SELECT 1 FROM public.user_roles WHERE user_id=auth.uid() AND role='user') THEN RAISE EXCEPTION 'FAIL borrower bootstrap/chat role'; END IF;
  IF EXISTS(SELECT 1 FROM public.profiles WHERE user_id='f2080000-0000-4000-8000-000000000002') THEN RAISE EXCEPTION 'FAIL borrower isolation'; END IF;
  SELECT jsonb_agg(jsonb_build_object('document_type',kind,'document_side',side,'storage_path','f2080000-0000-4000-8000-000000000001/'||prefix||'-176000000000'||n||'.pdf','pay_period',CASE WHEN n BETWEEN 3 AND 5 THEN (date_trunc('month',current_date)-make_interval(months=>n-2))::date END,'ocr_confidence',100)) INTO docs
- FROM (VALUES(1,'NRC','FRONT','nrc-front'),(2,'NRC','BACK','nrc-back'),(3,'PAYSLIP',null,'payslip'),(4,'PAYSLIP',null,'payslip'),(5,'PAYSLIP',null,'payslip'),(6,'INTRODUCTORY_LETTER',null,'introductory-letter'))s(n,kind,side,prefix);
+ FROM (VALUES(1,'NRC','FRONT','nrc-front'),(2,'NRC','BACK','nrc-back'),(3,'PAYSLIP',null,'payslip'),(4,'PAYSLIP',null,'payslip'),(5,'PAYSLIP',null,'payslip'),(6,'INTRODUCTORY_LETTER',null,'introductory-letter'),(7,'BANK_STATEMENT',null,'bank-statement'))s(n,kind,side,prefix);
  PERFORM public.submit_kyc_verification(details,docs);
  IF NOT EXISTS(SELECT 1 FROM public.profiles WHERE user_id=auth.uid() AND kyc_status='IN_REVIEW' AND nrc_number='123456/78/1' AND kyc_signature='Synthetic Borrower A') THEN RAISE EXCEPTION 'FAIL KYC atomic profile status/details'; END IF;
  PERFORM public.submit_kyc_verification(details,docs);
