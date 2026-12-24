@@ -1,5 +1,5 @@
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
-import { createClient } from "npm:@supabase/supabase-js@2.50.0";
+import { createClient, type SupabaseClient } from "npm:@supabase/supabase-js@2.50.0";
 import { extractText, getDocumentProxy } from "npm:unpdf@2.2.1";
 import { analyseDocuments, readPayrollLayout } from "./analysis.mjs";
 import {
@@ -20,7 +20,7 @@ const hex = (b: ArrayBuffer) =>
 const PARSER_VERSION = "unpdf-2.2.1+payroll-layout-v1";
 const CALCULATION_VERSION = "analysis-mjs-v1";
 const captureSourceMetadata = async (
-  db: ReturnType<typeof createClient>,
+  db: SupabaseClient<any, "public", any>,
   documents: Array<Record<string, any>>,
 ) => {
   const byId = new Map<string, Record<string, any>>();
@@ -236,13 +236,14 @@ Deno.serve(async (req: Request) => {
         p.data.employee_number,
         active[0]?.estimated_monthly_repayment ?? null,
       );
-    result = {
+    const customerPreview = {
       ...markPreliminaryAnalysis(base, previewSources),
       sourceGeneration: job.generation,
       analysedAt: new Date().toISOString(),
     };
+    result = customerPreview;
     const historyAssessments = [
-      historyEntry("customer_preview", null, result, previewDocs),
+      historyEntry("customer_preview", null, customerPreview, previewDocs),
     ];
     for (const handoff of active) {
       if (
