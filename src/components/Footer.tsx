@@ -32,6 +32,7 @@ const Footer = () => {
               <Link to="/terms" className="block text-primary-foreground/50 text-sm hover:text-accent transition-colors">Terms of Service</Link>
               <Link to="/privacy-policy" className="block text-primary-foreground/50 text-sm hover:text-accent transition-colors">Privacy Policy</Link>
               <Link to="/retention-policy" className="block text-primary-foreground/50 text-sm hover:text-accent transition-colors">Data Retention Policy</Link>
+              <Link to="/delete-account" className="block text-primary-foreground/50 text-sm hover:text-accent transition-colors">Account Deletion</Link>
             </div>
           </div>
 
