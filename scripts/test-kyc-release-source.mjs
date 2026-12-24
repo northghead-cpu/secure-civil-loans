@@ -49,10 +49,10 @@ insert into storage.objects(bucket_id,name,version,metadata)select 'kyc-document
       bridgeSql.indexOf("create or replace function private.marketplace_kyc_release_context"),
     ),
   );
-  await db.exec(await fs.readFile(new URL('../supabase/migrations/20261111093429_remove_kyc_scan_release_prerequisite.sql', import.meta.url), 'utf8'));
-  await db.exec(await fs.readFile(new URL('../supabase/migrations/20261203123000_marketplace_kyc_release_cutoff_removal.sql', import.meta.url), 'utf8'));
-  await db.exec(await fs.readFile(new URL('../supabase/migrations/20261203124000_marketplace_lender_document_access_pilot_expiry.sql', import.meta.url), 'utf8'));
-  const expiryMigration = await fs.readFile(new URL('../supabase/migrations/20261203124000_marketplace_lender_document_access_pilot_expiry.sql', import.meta.url), 'utf8');
+  await db.exec(await fs.readFile(new URL('../supabase/migrations/20261111093549_remove_kyc_scan_release_prerequisite.sql', import.meta.url), 'utf8'));
+  await db.exec(await fs.readFile(new URL('../supabase/migrations/20261203191605_marketplace_kyc_release_cutoff_removal.sql', import.meta.url), 'utf8'));
+  await db.exec(await fs.readFile(new URL('../supabase/migrations/20261203191612_marketplace_lender_document_access_pilot_expiry.sql', import.meta.url), 'utf8'));
+  const expiryMigration = await fs.readFile(new URL('../supabase/migrations/20261203191612_marketplace_lender_document_access_pilot_expiry.sql', import.meta.url), 'utf8');
   check("Lender document release has an exclusive cutoff after 25 February 2027 Zambia time", expiryMigration.includes("2027-02-25 22:00:00+00"));
   check("Pilot cutoff is enforced in the shared Marketplace document-source authorization", expiryMigration.includes("raise exception 'Lender document access pilot ended'"));
   const context = () =>

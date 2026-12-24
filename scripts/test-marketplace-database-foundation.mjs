@@ -47,8 +47,8 @@ try {
   `);
 
   for (const path of [
-    "supabase/migrations/20261203120000_marketplace_document_share_ledger.sql",
-    "supabase/migrations/20261203121000_financial_assessment_history.sql",
+    "supabase/migrations/20261203191548_marketplace_document_share_ledger.sql",
+    "supabase/migrations/20261203191554_financial_assessment_history.sql",
   ]) {
     await db.exec(await fs.readFile(new URL("../" + path, import.meta.url), "utf8"));
   }

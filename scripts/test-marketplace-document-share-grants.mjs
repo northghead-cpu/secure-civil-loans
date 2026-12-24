@@ -95,9 +95,10 @@ try {
   `);
 
   for (const path of [
-    "supabase/migrations/20261203120000_marketplace_document_share_ledger.sql",
-    "supabase/migrations/20261203121000_financial_assessment_history.sql",
-    "supabase/migrations/20261203122000_marketplace_document_share_grants.sql",
+    "supabase/migrations/20261203191548_marketplace_document_share_ledger.sql",
+    "supabase/migrations/20261203191554_financial_assessment_history.sql",
+    "supabase/migrations/20261203191559_marketplace_document_share_grants.sql",
+    "supabase/migrations/20261222214819_align_marketplace_document_sharing_with_seven_document_release.sql",
   ]) {
     const fs = await import("node:fs/promises");
     const sql = await fs.readFile(new URL("../" + path, import.meta.url), "utf8");
@@ -130,7 +131,7 @@ try {
         'documents',(
           select jsonb_agg(jsonb_build_object(
             'document_id',d.id,'id',o.id,'version',o.version,'path',d.storage_path,
-            'type',d.document_type,'period',d.pay_period,
+            'type',d.document_type,'side',d.document_side,'period',d.pay_period,
             'size',(o.metadata->>'size')::bigint
           ) order by d.document_type,d.pay_period,d.id)
           from public.kyc_documents d
