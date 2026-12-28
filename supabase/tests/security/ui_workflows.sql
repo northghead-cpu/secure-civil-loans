@@ -61,7 +61,7 @@ SET LOCAL ROLE authenticated;
 DO $$ BEGIN
  IF EXISTS(SELECT 1 FROM public.kyc_documents WHERE user_id=auth.uid()) THEN RAISE EXCEPTION 'FAIL suspended account data access'; END IF;
  BEGIN PERFORM public.create_support_case('Synthetic test case','account','Synthetic message'); RAISE EXCEPTION 'FAIL suspended support RPC';
- EXCEPTION WHEN raise_exception THEN IF SQLERRM LIKE 'FAIL%' THEN RAISE; END IF; END;
+ EXCEPTION WHEN insufficient_privilege THEN NULL; END;
  UPDATE public.profiles SET account_status='active' WHERE user_id=auth.uid();
  IF EXISTS(SELECT 1 FROM public.profiles WHERE user_id=auth.uid() AND account_status='active') THEN RAISE EXCEPTION 'FAIL self reactivation'; END IF;
 END $$;
