@@ -305,7 +305,7 @@ const ComparePage = () => {
                   {offer.processingTime && (
                     <span>Processing: {offer.processingTime}</span>
                   )}
-                  {offer.rateStatus !== "partner_confirmed" && <span className="font-medium text-amber-700">Indicative pricing — lender confirmation pending</span>}
+                  {offer.rateStatus !== "partner_confirmed" && <span className="font-medium text-amber-700">Indicative terms — lender confirmation pending</span>}
                   <span>Maximum: K{offer.maxAmount.toLocaleString()}</span>
                 </div>
               </div>
