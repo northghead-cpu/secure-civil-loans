@@ -15,6 +15,10 @@ describe("loan calculation service", () => {
     const result = calculateLoan({ principal: 100000, annualRate: 12, termMonths: 12 });
     expect(result.monthlyRepayment).toBeCloseTo(8884.88, 2);
   });
+  it("rejects invalid principal and term values for flat-rate products", () => {
+    expect(() => calculateLoan({ principal: -1, interestRate: 2.1, interestRatePeriod: "monthly", interestCalculationMethod: "flat", termMonths: 12 })).toThrow();
+    expect(() => calculateLoan({ principal: 100000, interestRate: 2.1, interestRatePeriod: "monthly", interestCalculationMethod: "flat", termMonths: 0 })).toThrow();
+  });
   it("handles zero interest without changing the principal", () => {
     expect(calculateMonthlyPayment(120000, 0, 12)).toBe(10000);
   });
