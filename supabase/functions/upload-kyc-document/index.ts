@@ -57,6 +57,10 @@ Deno.serve(async (req: Request) => {
       : multipart
         ? await validateDocument(await unlockPdf(input,employee),"application/pdf")
         : await validateDocument(input,mime);
+    if(new URL(req.url).searchParams.get("validate_only")==="1"){
+      if(kind!=="payslip"||!multipart)return json(400,{error:"PDF_PAYSLIP_REQUIRED"});
+      return json(200,{valid:true,pay_period:document.pay_period,source_pages:document.source_pages});
+    }
     if(new URL(req.url).searchParams.get("extract_only")==="1"){
       if(!multipart||mime!=="application/pdf")return json(415,{error:"PDF_REQUIRED_FOR_TEXT_EXTRACTION"});
       const {error:extractAccessError}=await checkTarget();
