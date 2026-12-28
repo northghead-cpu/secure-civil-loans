@@ -28,7 +28,7 @@ await db.exec(`
 // PGlite is single-session; transaction advisory locking is exercised on PostgreSQL in production.
 const advisory=await db.query("select to_regprocedure('pg_catalog.pg_advisory_xact_lock(bigint)') as name");
 if(!advisory.rows[0].name)await db.exec("create function pg_catalog.pg_advisory_xact_lock(bigint) returns void language sql as 'select null::void'");
-await db.exec(await readFile(new URL("../supabase/migrations/20261117100000_assisted_customer_intake.sql",import.meta.url),"utf8"));
+await db.exec(await readFile(new URL("../supabase/migrations/20261117092504_assisted_customer_intake.sql",import.meta.url),"utf8"));
 
 await db.exec(`
  create function public.current_application_date() returns date language sql stable as $ select current_date $;
@@ -77,7 +77,7 @@ assert(evidence.filter(d=>d.validation_status==="PENDING").every(d=>d.uploaded_b
 assert.equal((await db.query("select count(*)::int n from public.audit_logs")).rows[0].n,1);
 await assert.rejects(()=>submit(),/already verified or under review/);
 
-await db.exec(await readFile(new URL("../supabase/migrations/20261117120000_kyc_requirement_exceptions.sql",import.meta.url),"utf8"));
+await db.exec(await readFile(new URL("../supabase/migrations/20261117092519_kyc_requirement_exceptions.sql",import.meta.url),"utf8"));
 await db.exec("create table public.notifications(user_id uuid,title text,message text)");
 await db.query("update public.profiles set kyc_status='PENDING' where user_id=$1",[customer]);
 const partial={...details,employeeNumber:"",govIdNumber:"",govIdType:""};
