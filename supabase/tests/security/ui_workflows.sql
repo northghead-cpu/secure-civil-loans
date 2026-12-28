@@ -36,10 +36,10 @@ END $$;
 RESET ROLE;
 SELECT set_config('request.jwt.claims','{"sub":"f2080000-0000-4000-8000-000000000003","role":"authenticated","aal":"aal1"}',true);
 SET LOCAL ROLE authenticated;
-DO $$ BEGIN
+DO $ BEGIN
  BEGIN PERFORM public.review_kyc_verification('f2080000-0000-4000-8000-000000000001','COMPLETED',null,(SELECT kyc_review_revision FROM public.profiles WHERE user_id='f2080000-0000-4000-8000-000000000001')); RAISE EXCEPTION 'FAIL review without MFA';
- EXCEPTION WHEN raise_exception THEN IF SQLERRM LIKE 'FAIL%' THEN RAISE; END IF; END;
-END $$;
+ EXCEPTION WHEN insufficient_privilege THEN NULL; END;
+END $;
 RESET ROLE;
 SELECT set_config('request.jwt.claims','{"sub":"f2080000-0000-4000-8000-000000000003","role":"authenticated","aal":"aal2"}',true);
 SET LOCAL ROLE authenticated;
