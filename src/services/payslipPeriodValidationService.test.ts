@@ -19,7 +19,8 @@ describe("payslip period validation", () => {
 
   it("handles leap years and month-end dates", () => {
     expect(getRequiredPayslipPeriods(utc("2024-03-01")).map((p) => p.key)).toEqual(["2023-12", "2024-01", "2024-02"]);
-    expect(getRequiredPayslipPeriods(utc("2024-03-31")).map((p) => p.key)).toEqual(["2023-12", "2024-01", "2024-02"]);
+    expect(getRequiredPayslipPeriods(utc("2024-03-22")).map((p) => p.key)).toEqual(["2023-12", "2024-01", "2024-02"]);
+    expect(getRequiredPayslipPeriods(utc("2024-03-31")).map((p) => p.key)).toEqual(["2024-01", "2024-02", "2024-03"]);
   });
 
   it("rejects the current month before payday, old months and future periods", () => {
