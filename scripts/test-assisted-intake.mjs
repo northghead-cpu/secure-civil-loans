@@ -32,7 +32,7 @@ await db.exec(await readFile(new URL("../supabase/migrations/20261117100000_assi
 await db.query("select set_config('test.actor',$1,false),set_config('test.role','super_admin',false),set_config('test.mfa','aal2',false)",[actor]);
 await db.query("insert into auth.users values ($1),($2),($3)",[actor,customer,other]);
 await db.query("insert into public.profiles(user_id,kyc_review_revision) values ($1,$2),($3,gen_random_uuid())",[customer,revision,other]);
-const periods=(await db.query("select (date_trunc('month',current_date)-make_interval(months=>n))::date::text period from generate_series(1,3)n")).rows.map(r=>r.period);
+const periods=(await db.query("select unnest(public.required_payslip_periods(public.current_application_date()))::text period")).rows.map(r=>r.period);
 const docs=[
  {document_type:"NRC",storage_path:customer+"/nrc-1770000000001.pdf"},
  {document_type:"GOV_ID",storage_path:customer+"/gov-id-1770000000002.pdf"},
@@ -51,7 +51,7 @@ await assert.rejects(()=>submit(docs,other),/Profile changed/);
 await assert.rejects(()=>submit(docs.slice(1)),/Six/);
 await assert.rejects(()=>submit(docs.map((d,i)=>i?d:{...d,storage_path:other+"/nrc-1770000000001.pdf"})),/wrong customer/);
 await assert.rejects(()=>submit(docs.map((d,i)=>i===5?{...d,pay_period:periods[0]}:d)),/distinct payslip/);
-await assert.rejects(()=>submit(docs.map((d,i)=>i===5?{...d,pay_period:"2000-01-01"}:d)),/latest completed/);
+await assert.rejects(()=>submit(docs.map((d,i)=>i===5?{...d,pay_period:"2000-01-01"}:d)),/latest available payroll/);
 await db.query("insert into public.kyc_documents values($1,'NRC',$2,null,'PENDING',null,now())",[customer,customer+"/nrc-1700000000000.pdf"]);
 await db.query("update public.profiles set nrc_number=$1 where user_id=$2",[details.nrcNumber,other]);
 await assert.rejects(()=>submit(),/already belongs/);
