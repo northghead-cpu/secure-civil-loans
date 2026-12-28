@@ -9,7 +9,7 @@ INSERT INTO public.profiles(user_id,full_name) VALUES
 ('f2080000-0000-4000-8000-000000000001','Synthetic Borrower A'),
 ('f2080000-0000-4000-8000-000000000002','Synthetic Borrower B'),
 ('f2080000-0000-4000-8000-000000000003','Synthetic Admin') ON CONFLICT(user_id) DO NOTHING;
-INSERT INTO storage.objects(bucket_id,name) SELECT 'kyc-documents','f2080000-0000-4000-8000-000000000001/'||prefix||'-176000000000'||n||'.pdf' FROM (VALUES(1,'nrc-front'),(2,'nrc-back'),(3,'payslip'),(4,'payslip'),(5,'payslip'),(6,'introductory-letter'),(7,'bank-statement')) s(n,prefix);
+INSERT INTO storage.objects(bucket_id,name) SELECT 'kyc-documents','f2080000-0000-4000-8000-000000000001/'||prefix||'-176000000000'||n||'.pdf' FROM (VALUES(1,'nrc-front'),(2,'gov-id'),(3,'payslip'),(4,'payslip'),(5,'payslip'),(6,'introductory-letter'),(7,'bank-statement')) s(n,prefix);
 INSERT INTO public.kyc_documents(user_id,document_type,storage_path,validation_status)
 VALUES('f2080000-0000-4000-8000-000000000001','BANK_STATEMENT','f2080000-0000-4000-8000-000000000001/bank-statement-1760000000007.pdf','PENDING');
 SELECT set_config('request.jwt.claims','{"sub":"f2080000-0000-4000-8000-000000000001","role":"authenticated","aal":"aal1"}',true);
