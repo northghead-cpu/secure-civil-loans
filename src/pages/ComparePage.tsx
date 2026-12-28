@@ -254,7 +254,7 @@ const ComparePage = () => {
   const sortedOffers = (items: LoanOffer[]) =>
     [...items].sort((a, b) =>
       sortBy === "rate"
-        ? a.rate - b.rate
+        ? (a.rate * (a.ratePeriod === "monthly" ? 12 : 1)) - (b.rate * (b.ratePeriod === "monthly" ? 12 : 1))
         : sortBy === "monthly"
           ? a.monthlyPayment - b.monthlyPayment
           : a.totalCost - b.totalCost,
@@ -271,7 +271,7 @@ const ComparePage = () => {
           <Info className="h-6 w-6 text-primary" />
         </div>
         <Badge variant="outline" className="mb-4">
-          Verified offers only
+          Participating lender products
         </Badge>
         <h2 className="text-2xl font-display font-semibold text-foreground">
           {emptyTitle}
@@ -384,8 +384,7 @@ const ComparePage = () => {
               Compare Loan Options
             </h1>
             <p className="text-muted-foreground text-lg">
-              Choose the type of borrowing you need, then compare verified
-              offers from participating financial institutions.
+              Choose the type of borrowing you need, then compare available products and their repayment estimates from participating financial institutions.
             </p>
           </div>
         </motion.div>
@@ -455,7 +454,7 @@ const ComparePage = () => {
                       <SelectValue />
                     </SelectTrigger>
                     <SelectContent>
-                      <SelectItem value="rate">Interest Rate</SelectItem>
+                      <SelectItem value="rate">Nominal Annual Rate</SelectItem>
                       <SelectItem value="monthly">Monthly Payment</SelectItem>
                       <SelectItem value="total">Total Cost</SelectItem>
                     </SelectContent>
