@@ -33,7 +33,20 @@ const LendersProducts = () => {
     const { data, error } = await supabase.from("bank_products").select("id, bank_name, product_type, interest_rate, interest_rate_period, interest_calculation_method, min_term_months, rate_status, max_term_months, max_amount, min_amount, processing_days, active").order("bank_name");
     if (error) toast.error(`Failed to load loan products: ${error.message}`);
     else {
-      const validProducts = (data ?? []).filter((p) => ["loan_bank", "loan_microfinance", "salary_advance_microfinance"].includes(p.product_type)).map((p) => ({ ...p, product_type: p.product_type as ProductType }));
+      const validProducts = (data ?? [])
+        .filter((p) =>
+          ["loan_bank", "loan_microfinance", "salary_advance_microfinance"].includes(p.product_type) &&
+          ["annual", "monthly"].includes(p.interest_rate_period) &&
+          ["reducing_balance", "flat"].includes(p.interest_calculation_method) &&
+          ["unverified", "indicative", "partner_confirmed"].includes(p.rate_status),
+        )
+        .map((p) => ({
+          ...p,
+          product_type: p.product_type as ProductType,
+          interest_rate_period: p.interest_rate_period as "annual" | "monthly",
+          interest_calculation_method: p.interest_calculation_method as "reducing_balance" | "flat",
+          rate_status: p.rate_status as "unverified" | "indicative" | "partner_confirmed",
+        }));
       setProducts(validProducts);
     }
     setLoading(false);
