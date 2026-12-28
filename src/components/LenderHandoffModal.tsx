@@ -192,13 +192,14 @@ export default function LenderHandoffModal({
                 <p className="font-medium">{offer.term} months</p>
               </div>
               <div>
-                <p className="text-muted-foreground">Annual rate</p>
-                <p className="font-medium">{offer.rate}%</p>
+                <p className="text-muted-foreground">Rate</p>
+                <p className="font-medium">{offer.rate}% / {offer.ratePeriod === "monthly" ? "month" : "year"} ({offer.calculationMethod === "flat" ? "flat" : "reducing balance"})</p>
+                <p className="text-xs text-muted-foreground">{offer.rateStatus ?? "unverified"}</p>
               </div>
               <div>
                 <p className="text-muted-foreground">Est. monthly</p>
                 <p className="font-medium">
-                  K{offer.monthlyPayment.toLocaleString()}
+                  K{offer.monthlyPayment.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                 </p>
               </div>
               <div className="col-span-2">
@@ -206,7 +207,7 @@ export default function LenderHandoffModal({
                   Estimated total repayment
                 </p>
                 <p className="font-medium">
-                  K{offer.totalCost.toLocaleString()}
+                  K{offer.totalCost.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                 </p>
               </div>
             </div>
