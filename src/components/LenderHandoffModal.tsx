@@ -31,6 +31,7 @@ export interface HandoffOffer {
   rate: number;
   ratePeriod?: "annual" | "monthly";
   calculationMethod?: "reducing_balance" | "flat";
+  rateStatus?: "unverified" | "indicative" | "partner_confirmed";
   term: number;
   monthlyPayment: number;
   totalCost: number;
@@ -58,7 +59,7 @@ export default function LenderHandoffModal({
 
   const authorizationText = useMemo(() => {
     if (!offer) return "";
-    return `INFORMATION-SHARING AUTHORIZATION (${AUTHORIZATION_VERSION})\n\nI authorize Riverbanc Technology Limited to prepare and share the verified information listed below with ${offer.lender} for the purpose of supporting my selected loan application.\n\nThis authorization is separate from Riverbanc's K60/month subscription payroll deduction and does not authorize Riverbanc or the financial institution to deduct loan repayments from my salary. The financial institution will make its own lending decision and may require additional information or agreements before any loan is approved or disbursed.\n\nSelected loan amount: ZMW ${requestedAmount.toLocaleString()}\nSelected term: ${offer.term} months\nSelected interest rate: ${offer.rate}% per ${offer.ratePeriod === "monthly" ? "month" : "year"} (${offer.calculationMethod === "flat" ? "flat" : "reducing balance"})\n\nInformation categories authorized for sharing:\n${INFORMATION_CATEGORIES.map((item) => `- ${item}`).join("\n")}`;
+    return `INFORMATION-SHARING AUTHORIZATION (${AUTHORIZATION_VERSION})\n\nI authorize Riverbanc Technology Limited to prepare and share the verified information listed below with ${offer.lender} for the purpose of supporting my selected loan application.\n\nThis authorization is separate from Riverbanc's K60/month subscription payroll deduction and does not authorize Riverbanc or the financial institution to deduct loan repayments from my salary. The financial institution will make its own lending decision and may require additional information or agreements before any loan is approved or disbursed.\n\nSelected loan amount: ZMW ${requestedAmount.toLocaleString()}\nSelected term: ${offer.term} months\nSelected interest rate: ${offer.rate}% per ${offer.ratePeriod === "monthly" ? "month" : "year"} (${offer.calculationMethod === "flat" ? "flat" : "reducing balance"})\nPricing status: ${offer.rateStatus ?? "unverified"}\n\nInformation categories authorized for sharing:\n${INFORMATION_CATEGORIES.map((item) => `- ${item}`).join("\n")}`;
   }, [offer, requestedAmount]);
 
   const reset = () => {
