@@ -31,13 +31,12 @@ if(!advisory.rows[0].name)await db.exec("create function pg_catalog.pg_advisory_
 await db.exec(await readFile(new URL("../supabase/migrations/20261117092504_assisted_customer_intake.sql",import.meta.url),"utf8"));
 
 await db.exec(`
- create function public.current_application_date() returns date language sql stable as $ select current_date $;
+ create function public.current_application_date() returns date language sql stable as 'select current_date';
  create function public.required_payslip_periods(p_as_of date) returns date[]
- language sql immutable strict as $
-   select array_agg((date_trunc('month',p_as_of)::date-make_interval(months=>offset_months))::date order by offset_months desc)
+ language sql immutable strict as '
+   select array_agg((date_trunc(''month'',p_as_of)::date-make_interval(months=>offset_months))::date order by offset_months desc)
    from generate_series(case when extract(day from p_as_of)>=23 then 2 else 3 end,
-                        case when extract(day from p_as_of)>=23 then 0 else 1 end,-1) periods(offset_months);
- $;
+                        case when extract(day from p_as_of)>=23 then 0 else 1 end,-1) periods(offset_months)';
 `);
 
 await db.query("select set_config('test.actor',$1,false),set_config('test.role','super_admin',false),set_config('test.mfa','aal2',false)",[actor]);
