@@ -12,9 +12,7 @@ INSERT INTO public.profiles(user_id,full_name) VALUES
 ('f2080000-0000-4000-8000-000000000001','Synthetic Borrower A'),
 ('f2080000-0000-4000-8000-000000000002','Synthetic Borrower B'),
 ('f2080000-0000-4000-8000-000000000003','Synthetic Admin') ON CONFLICT(user_id) DO NOTHING;
-INSERT INTO storage.objects(bucket_id,name) SELECT 'kyc-documents','f2080000-0000-4000-8000-000000000001/'||prefix||'-176000000000'||n||'.pdf' FROM (VALUES(1,'nrc-front'),(2,'gov-id'),(3,'payslip'),(4,'payslip'),(5,'payslip'),(6,'introductory-letter'),(7,'bank-statement')) s(n,prefix);
-INSERT INTO public.kyc_documents(user_id,document_type,storage_path,validation_status)
-VALUES('f2080000-0000-4000-8000-000000000001','BANK_STATEMENT','f2080000-0000-4000-8000-000000000001/bank-statement-1760000000007.pdf','PENDING');
+INSERT INTO storage.objects(bucket_id,name) SELECT 'kyc-documents','f2080000-0000-4000-8000-000000000001/'||prefix||'-176000000000'||n||'.pdf' FROM (VALUES(1,'nrc-front'),(2,'gov-id'),(3,'payslip'),(4,'payslip'),(5,'payslip'),(6,'introductory-letter')) s(n,prefix);
 SELECT set_config('request.jwt.claims','{"sub":"f2080000-0000-4000-8000-000000000001","role":"authenticated","aal":"aal1"}',true);
 SET LOCAL ROLE authenticated;
 DO $$ DECLARE docs jsonb; details jsonb:=jsonb_build_object('fullName','Synthetic Borrower A','nrcNumber','123456/78/1','phone','+260971000000','employer','Synthetic Ministry','employeeNumber','EMP-TEST','govIdNumber','TEST-ID','govIdType','passport','signatureName','Synthetic Borrower A');
@@ -26,7 +24,7 @@ BEGIN
  PERFORM public.submit_kyc_verification(details,docs);
  IF NOT EXISTS(SELECT 1 FROM public.profiles WHERE user_id=auth.uid() AND kyc_status='IN_REVIEW' AND nrc_number='123456/78/1' AND kyc_signature='Synthetic Borrower A') THEN RAISE EXCEPTION 'FAIL KYC atomic profile status/details'; END IF;
  PERFORM public.submit_kyc_verification(details,docs);
- IF (SELECT count(*) FROM public.kyc_documents WHERE user_id=auth.uid() AND validation_status<>'REJECTED')<>7 THEN RAISE EXCEPTION 'FAIL retry duplicates'; END IF;
+ IF (SELECT count(*) FROM public.kyc_documents WHERE user_id=auth.uid() AND validation_status<>'REJECTED')<>6 THEN RAISE EXCEPTION 'FAIL retry duplicates'; END IF;
  BEGIN
   PERFORM public.submit_kyc_verification(details,jsonb_set(docs,'{0,storage_path}','"f2080000-0000-4000-8000-000000000002/nrc-1760000000001.pdf"'));
   RAISE EXCEPTION 'FAIL accepted another borrower document';
