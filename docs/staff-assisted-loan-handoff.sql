@@ -83,14 +83,22 @@ BEGIN
   END IF;
   IF _requested_amount IS NULL OR _requested_amount::text IN ('NaN','Infinity','-Infinity') OR _requested_amount <= 0
     OR _requested_amount < v_product.min_amount OR _requested_amount > v_product.max_amount THEN RAISE EXCEPTION 'Amount outside lender limits'; END IF;
-  IF _term_months IS NULL OR _term_months <= 0 OR _term_months > v_product.max_term_months THEN RAISE EXCEPTION 'Term outside lender limits'; END IF;
+  IF _term_months IS NULL OR _term_months < COALESCE(v_product.min_term_months, 1) OR _term_months > v_product.max_term_months THEN RAISE EXCEPTION 'Term outside lender limits'; END IF;
   IF v_profile.net_salary IS NULL OR v_profile.net_salary <= 0 OR v_profile.net_salary::text IN ('NaN','Infinity','-Infinity') THEN RAISE EXCEPTION 'Verified net salary required'; END IF;
-  v_rate := v_product.interest_rate / 1200;
-  IF v_rate = 0 THEN v_monthly := _requested_amount / _term_months;
-  ELSE v_growth := power(1 + v_rate, _term_months); v_monthly := _requested_amount * v_rate * v_growth / (v_growth - 1); END IF;
+  v_rate := CASE WHEN v_product.interest_rate_period = 'monthly'
+    THEN v_product.interest_rate / 100
+    ELSE v_product.interest_rate / 1200 END;
+  IF v_product.interest_calculation_method = 'flat' THEN
+    v_monthly := (_requested_amount + (_requested_amount * v_rate * _term_months)) / _term_months;
+  ELSIF v_rate = 0 THEN
+    v_monthly := _requested_amount / _term_months;
+  ELSE
+    v_growth := power(1 + v_rate, _term_months);
+    v_monthly := _requested_amount * v_rate * v_growth / (v_growth - 1);
+  END IF;
   IF v_monthly > v_profile.net_salary / 3 THEN RAISE EXCEPTION 'Repayment exceeds one-third of net salary'; END IF;
-  v_text := format('STAFF-RECORDED INFORMATION-SHARING AUTHORIZATION (assisted-handoff-v1)\n\nBorrower: %s\nLender: %s\nAmount: ZMW %s\nTerm: %s months\nAnnual interest rate: %s%%\nConsent method: %s\nConsent time: %s\nRecorded by staff: %s\nConsent record: %s\n\nStaff attested that the borrower authorized this lender selection and sharing identity, employment, income, verification results and relevant supporting documents. This is a staff record of verbal/phone consent, not a borrower signature, payroll deduction authorization or lending decision.',
-    v_profile.full_name, v_product.bank_name, _requested_amount, _term_months, v_product.interest_rate, _consent_method, _consented_at, auth.uid(), trim(_consent_notes));
+  v_text := format('STAFF-RECORDED INFORMATION-SHARING AUTHORIZATION (assisted-handoff-v1)\n\nBorrower: %s\nLender: %s\nAmount: ZMW %s\nTerm: %s months\nInterest rate: %s%% per %s (%s)\nConsent method: %s\nConsent time: %s\nRecorded by staff: %s\nConsent record: %s\n\nStaff attested that the borrower authorized this lender selection and sharing identity, employment, income, verification results and relevant supporting documents. This is a staff record of verbal/phone consent, not a borrower signature, payroll deduction authorization or lending decision.',
+    v_profile.full_name, v_product.bank_name, _requested_amount, _term_months, v_product.interest_rate, v_product.interest_rate_period, v_product.interest_calculation_method, _consent_method, _consented_at, auth.uid(), trim(_consent_notes));
   INSERT INTO public.application_handoffs(user_id,lender_product_id,lender_name,product_name,requested_amount,term_months,interest_rate,
     estimated_monthly_repayment,total_repayment,information_categories,authorization_text,authorization_version,authorized_at,authorization_signature,status,
     consent_method,consented_at,consent_recorded_by,consent_notes,staff_request_id)
