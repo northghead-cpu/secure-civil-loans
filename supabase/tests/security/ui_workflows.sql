@@ -51,7 +51,7 @@ SET LOCAL ROLE authenticated;
 SELECT public.review_kyc_verification('f2080000-0000-4000-8000-000000000001','COMPLETED',null,(SELECT kyc_review_revision FROM public.profiles WHERE user_id='f2080000-0000-4000-8000-000000000001'));
 SELECT public.review_kyc_verification('f2080000-0000-4000-8000-000000000002','REJECTED','Synthetic correction reason',(SELECT kyc_review_revision FROM public.profiles WHERE user_id='f2080000-0000-4000-8000-000000000002'));
 DO $$ BEGIN
- IF EXISTS(SELECT 1 FROM public.kyc_documents WHERE user_id='f2080000-0000-4000-8000-000000000001' AND document_type IN ('NRC','GOV_ID','PAYSLIP','INTRODUCTORY_LETTER') AND validation_status<>'VALID') THEN RAISE EXCEPTION 'FAIL completion did not validate submitted documents'; END IF;
+ IF (SELECT count(*) FROM public.kyc_documents WHERE user_id='f2080000-0000-4000-8000-000000000001' AND validation_status='VALID')<>6 THEN RAISE EXCEPTION 'FAIL completion did not validate the six current documents'; END IF;
  IF EXISTS(SELECT 1 FROM public.kyc_documents WHERE user_id='f2080000-0000-4000-8000-000000000002' AND validation_status<>'REJECTED') THEN RAISE EXCEPTION 'FAIL rejection did not reject documents'; END IF;
 END $$;
 RESET ROLE;
