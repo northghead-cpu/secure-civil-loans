@@ -209,8 +209,8 @@ const StrictKYCPage = () => {
       toast.error("Payslip exceeds the 5MB limit.");
       return;
     }
-    if (!ALLOWED_UPLOAD_TYPES.has(file.type)) {
-      toast.error("Use a JPG or PNG for OCR. Convert PDF pages to images before uploading.");
+    if (!ALLOWED_UPLOAD_TYPES.has(file.type) && file.type !== "application/pdf") {
+      toast.error("Use a PDF, JPG or PNG payslip.");
       return;
     }
     setPayslips((current) =>
@@ -361,7 +361,7 @@ const StrictKYCPage = () => {
           field: "payslip",
           file: slot.file!,
           ocrPeriod: slot.result?.pay_period ?? null,
-          ocrConfidence: slot.result?.confidence ?? null,
+          ocrConfidence: slot.pdfVerified ? null : (slot.result?.confidence ?? null),
         })),
         {
           documentType: "INTRODUCTORY_LETTER" as const,
@@ -581,7 +581,7 @@ const StrictKYCPage = () => {
                     <label className="mt-2 border-2 border-dashed border-border rounded-xl p-5 text-center cursor-pointer block focus-within:ring-2 focus-within:ring-ring">
                       <input
                         type="file"
-                        accept=".png,.jpg,.jpeg"
+                        accept=".pdf,.png,.jpg,.jpeg"
                         className="sr-only"
                         onChange={(e) =>
                           handlePayslip(index, e.target.files?.[0] || null)
@@ -596,7 +596,7 @@ const StrictKYCPage = () => {
                             {slot.result.pay_period}
                           </p>
                           <p className="text-xs text-success mt-1">
-                            Accepted by OCR
+                            {slot.pdfVerified ? "PDF identity and month verified; salary fields pending review" : "Accepted by OCR"}
                           </p>
                         </>
                       ) : (
