@@ -135,13 +135,18 @@ const ComparePage = () => {
       } else {
         const validProducts = (data ?? [])
           .filter((p) =>
-            [
-              "loan_bank",
-              "loan_microfinance",
-              "salary_advance_microfinance",
-            ].includes(p.product_type),
+            ["loan_bank", "loan_microfinance", "salary_advance_microfinance"].includes(p.product_type) &&
+            ["annual", "monthly"].includes(p.interest_rate_period) &&
+            ["reducing_balance", "flat"].includes(p.interest_calculation_method) &&
+            ["unverified", "indicative", "partner_confirmed"].includes(p.rate_status),
           )
-          .map((p) => ({ ...p, product_type: p.product_type as ProductType }));
+          .map((p) => ({
+            ...p,
+            product_type: p.product_type as ProductType,
+            interest_rate_period: p.interest_rate_period as "annual" | "monthly",
+            interest_calculation_method: p.interest_calculation_method as "reducing_balance" | "flat",
+            rate_status: p.rate_status as "unverified" | "indicative" | "partner_confirmed",
+          }));
         setProducts(validProducts);
       }
       setProductsLoading(false);
