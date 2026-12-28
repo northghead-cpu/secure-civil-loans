@@ -23,6 +23,8 @@ try {
   console.log(
     "PASS: complete workflow migration applied in isolated PostgreSQL",
   );
+  await db.exec(await fs.readFile(new URL("../supabase/migrations/20261105082522_assessment_authorization_and_intake_repairs.sql", import.meta.url), "utf8"));
+  console.log("PASS: assessment authorization migration applied before UI workflow fixtures");
   const results = await db.exec(
     await fs.readFile(
       new URL("../supabase/tests/security/ui_workflows.sql", import.meta.url),
@@ -33,8 +35,6 @@ try {
     for (const row of result.rows ?? [])
       if (typeof row.result === "string" && row.result.startsWith("PASS:"))
         console.log(row.result);
-  await db.exec(await fs.readFile(new URL("../supabase/migrations/20261105082522_assessment_authorization_and_intake_repairs.sql", import.meta.url), "utf8"));
-  console.log("PASS: audit remediation migration applied");
   const securityResults = await db.exec(await fs.readFile(new URL("../supabase/tests/security/audit_remediation.sql", import.meta.url), "utf8"));
   for (const result of securityResults) for (const row of result.rows ?? []) if (typeof row.result === "string") console.log(row.result);
 } catch (error) {
