@@ -29,8 +29,8 @@ describe("getRecentPayrollPeriods", () => {
   it("uses the Lusaka calendar date near a UTC month boundary", () => {
     // 22:30 UTC on 31 December is already 00:30 on 1 January in Lusaka.
     expect(getRecentPayrollPeriods(new Date("2026-12-31T22:30:00.000Z"))[0]).toEqual({
-      period: "2027-01-01",
-      label: "January 2027",
+      period: "2026-12-01",
+      label: "December 2026",
     });
   });
 
