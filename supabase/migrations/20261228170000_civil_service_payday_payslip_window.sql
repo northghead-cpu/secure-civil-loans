@@ -73,7 +73,7 @@ $$;
 
 drop trigger if exists trg_validate_kyc_document_period on public.kyc_documents;
 create trigger trg_validate_kyc_document_period
-before insert or update on public.kyc_documents
+before insert or update of document_type, pay_period on public.kyc_documents
 for each row execute function public.validate_kyc_document_period();
 
 -- The staff review checklist must request the same three periods as the borrower flow.
