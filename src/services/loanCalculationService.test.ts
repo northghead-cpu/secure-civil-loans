@@ -5,6 +5,16 @@ describe("loan calculation service", () => {
   it("calculates amortizing repayments", () => {
     expect(calculateMonthlyPayment(100000, 12, 12)).toBeCloseTo(8884.88, 2);
   });
+  it("calculates monthly flat-rate repayments on original principal", () => {
+    const result = calculateLoan({ principal: 100000, interestRate: 2.1, interestRatePeriod: "monthly", interestCalculationMethod: "flat", termMonths: 12 });
+    expect(result.monthlyRepayment).toBeCloseTo(10433.3333, 2);
+    expect(result.totalInterest).toBeCloseTo(25200, 2);
+    expect(result.totalRepayment).toBeCloseTo(125200, 2);
+  });
+  it("preserves annual reducing-balance defaults for existing products", () => {
+    const result = calculateLoan({ principal: 100000, annualRate: 12, termMonths: 12 });
+    expect(result.monthlyRepayment).toBeCloseTo(8884.88, 2);
+  });
   it("handles zero interest without changing the principal", () => {
     expect(calculateMonthlyPayment(120000, 0, 12)).toBe(10000);
   });
