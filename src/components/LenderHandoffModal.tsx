@@ -29,6 +29,9 @@ export interface HandoffOffer {
   id: string;
   lender: string;
   rate: number;
+  ratePeriod?: "annual" | "monthly";
+  calculationMethod?: "reducing_balance" | "flat";
+  rateStatus?: "unverified" | "indicative" | "partner_confirmed";
   term: number;
   monthlyPayment: number;
   totalCost: number;
@@ -56,7 +59,7 @@ export default function LenderHandoffModal({
 
   const authorizationText = useMemo(() => {
     if (!offer) return "";
-    return `INFORMATION-SHARING AUTHORIZATION (${AUTHORIZATION_VERSION})\n\nI authorize Riverbanc Technology Limited to prepare and share the verified information listed below with ${offer.lender} for the purpose of supporting my selected loan application.\n\nThis authorization is separate from Riverbanc's K60/month subscription payroll deduction and does not authorize Riverbanc or the financial institution to deduct loan repayments from my salary. The financial institution will make its own lending decision and may require additional information or agreements before any loan is approved or disbursed.\n\nSelected loan amount: ZMW ${requestedAmount.toLocaleString()}\nSelected term: ${offer.term} months\nSelected annual interest rate: ${offer.rate}%\n\nInformation categories authorized for sharing:\n${INFORMATION_CATEGORIES.map((item) => `- ${item}`).join("\n")}`;
+    return `INFORMATION-SHARING AUTHORIZATION (${AUTHORIZATION_VERSION})\n\nI authorize Riverbanc Technology Limited to prepare and share the verified information listed below with ${offer.lender} for the purpose of supporting my selected loan application.\n\nThis authorization is separate from Riverbanc's K60/month subscription payroll deduction and does not authorize Riverbanc or the financial institution to deduct loan repayments from my salary. The financial institution will make its own lending decision and may require additional information or agreements before any loan is approved or disbursed.\n\nSelected loan amount: ZMW ${requestedAmount.toLocaleString()}\nSelected term: ${offer.term} months\nSelected interest rate: ${offer.rate}% per ${offer.ratePeriod === "monthly" ? "month" : "year"} (${offer.calculationMethod === "flat" ? "flat" : "reducing balance"})\nPricing status: ${offer.rateStatus ?? "unverified"}\n\nInformation categories authorized for sharing:\n${INFORMATION_CATEGORIES.map((item) => `- ${item}`).join("\n")}`;
   }, [offer, requestedAmount]);
 
   const reset = () => {
@@ -189,13 +192,14 @@ export default function LenderHandoffModal({
                 <p className="font-medium">{offer.term} months</p>
               </div>
               <div>
-                <p className="text-muted-foreground">Annual rate</p>
-                <p className="font-medium">{offer.rate}%</p>
+                <p className="text-muted-foreground">Rate</p>
+                <p className="font-medium">{offer.rate}% / {offer.ratePeriod === "monthly" ? "month" : "year"} ({offer.calculationMethod === "flat" ? "flat" : "reducing balance"})</p>
+                <p className="text-xs text-muted-foreground">{offer.rateStatus ?? "unverified"}</p>
               </div>
               <div>
                 <p className="text-muted-foreground">Est. monthly</p>
                 <p className="font-medium">
-                  K{offer.monthlyPayment.toLocaleString()}
+                  K{offer.monthlyPayment.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                 </p>
               </div>
               <div className="col-span-2">
@@ -203,7 +207,7 @@ export default function LenderHandoffModal({
                   Estimated total repayment
                 </p>
                 <p className="font-medium">
-                  K{offer.totalCost.toLocaleString()}
+                  K{offer.totalCost.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                 </p>
               </div>
             </div>

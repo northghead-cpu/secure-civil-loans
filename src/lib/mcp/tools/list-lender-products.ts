@@ -18,7 +18,7 @@ export default defineTool({
     const supabase = supabaseForUser(ctx);
     const { data, error } = await supabase
       .from("bank_products")
-      .select("id, bank_name, interest_rate, min_amount, max_amount, max_term_months, processing_days")
+      .select("id, bank_name, interest_rate, interest_rate_period, interest_calculation_method, min_term_months, rate_status, min_amount, max_amount, max_term_months, processing_days")
       .eq("active", true)
       .order("interest_rate", { ascending: true });
 

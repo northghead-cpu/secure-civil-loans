@@ -30,6 +30,9 @@ type ProductType =
   "loan_bank" | "loan_microfinance" | "salary_advance_microfinance";
 interface LoanOffer extends HandoffOffer {
   processingTime?: string;
+  ratePeriod: "annual" | "monthly";
+  calculationMethod: "reducing_balance" | "flat";
+  rateStatus: "unverified" | "indicative" | "partner_confirmed";
   productType: ProductType;
 }
 interface BankProduct {
@@ -37,6 +40,10 @@ interface BankProduct {
   bank_name: string;
   product_type: ProductType;
   interest_rate: number;
+  interest_rate_period: "annual" | "monthly";
+  interest_calculation_method: "reducing_balance" | "flat";
+  min_term_months: number;
+  rate_status: "unverified" | "indicative" | "partner_confirmed";
   min_amount: number;
   max_amount: number;
   max_term_months: number;
@@ -115,7 +122,7 @@ const ComparePage = () => {
       const { data, error } = await supabase
         .from("bank_products")
         .select(
-          "id, bank_name, product_type, interest_rate, min_amount, max_amount, max_term_months, processing_days",
+          "id, bank_name, product_type, interest_rate, interest_rate_period, interest_calculation_method, min_term_months, rate_status, min_amount, max_amount, max_term_months, processing_days",
         )
         .eq("active", true)
         .order("interest_rate", { ascending: true });
@@ -173,22 +180,29 @@ const ComparePage = () => {
     const min = p.min_amount ?? 0;
     const max = p.max_amount ?? Number.MAX_SAFE_INTEGER;
     const maxTerm = p.max_term_months ?? 0;
+    const minTerm = p.min_term_months ?? 1;
     const requestedTerm = termFilter === "all" ? maxTerm : Number(termFilter);
     return (
       Number.isFinite(amount[0]) &&
       amount[0] > 0 &&
       amount[0] >= min &&
       amount[0] <= max &&
-      maxTerm >= requestedTerm
+      maxTerm >= requestedTerm &&
+      requestedTerm >= minTerm
     );
   };
   const makeOffer = (p: BankProduct): LoanOffer => {
     const term =
       termFilter === "all" ? (p.max_term_months ?? 0) : Number(termFilter);
     const rate = p.interest_rate ?? 0;
+    const ratePeriod = p.interest_rate_period ?? "annual";
+    const calculationMethod = p.interest_calculation_method ?? "reducing_balance";
+    const rateStatus = p.rate_status ?? "unverified";
     const calculation = calculateLoan({
       principal: amount[0],
-      annualRate: rate,
+      interestRate: rate,
+      interestRatePeriod: ratePeriod,
+      interestCalculationMethod: calculationMethod,
       termMonths: term,
       takeHomePay: income.netSalary,
       existingDeductions: income.deductions,
@@ -197,6 +211,9 @@ const ComparePage = () => {
       id: p.id,
       lender: p.bank_name || "Participating financial institution",
       rate,
+      ratePeriod,
+      calculationMethod,
+      rateStatus,
       maxAmount: p.max_amount ?? 0,
       term,
       monthlyPayment: calculation.monthlyRepayment,
@@ -237,7 +254,7 @@ const ComparePage = () => {
   const sortedOffers = (items: LoanOffer[]) =>
     [...items].sort((a, b) =>
       sortBy === "rate"
-        ? a.rate - b.rate
+        ? (a.rate * (a.ratePeriod === "monthly" ? 12 : 1)) - (b.rate * (b.ratePeriod === "monthly" ? 12 : 1))
         : sortBy === "monthly"
           ? a.monthlyPayment - b.monthlyPayment
           : a.totalCost - b.totalCost,
@@ -254,7 +271,7 @@ const ComparePage = () => {
           <Info className="h-6 w-6 text-primary" />
         </div>
         <Badge variant="outline" className="mb-4">
-          Verified offers only
+          Participating lender products
         </Badge>
         <h2 className="text-2xl font-display font-semibold text-foreground">
           {emptyTitle}
@@ -288,6 +305,7 @@ const ComparePage = () => {
                   {offer.processingTime && (
                     <span>Processing: {offer.processingTime}</span>
                   )}
+                  {offer.rateStatus !== "partner_confirmed" && <span className="font-medium text-amber-700">Indicative terms — lender confirmation pending</span>}
                   <span>Maximum: K{offer.maxAmount.toLocaleString()}</span>
                 </div>
               </div>
@@ -296,7 +314,7 @@ const ComparePage = () => {
                   <p className="text-2xl font-display font-bold text-foreground">
                     {offer.rate}%
                   </p>
-                  <p className="text-xs text-muted-foreground">Annual Rate</p>
+                  <p className="text-xs text-muted-foreground">{offer.ratePeriod === "monthly" ? "Monthly" : "Annual"} · {offer.calculationMethod === "flat" ? "Flat" : "Reducing balance"}</p>
                 </div>
                 <div>
                   <p className="text-2xl font-display font-bold text-foreground">
@@ -317,6 +335,9 @@ const ComparePage = () => {
             <OfferCalculator
               amount={amount[0]}
               rate={offer.rate}
+              ratePeriod={offer.ratePeriod}
+              calculationMethod={offer.calculationMethod}
+              rateStatus={offer.rateStatus}
               termMonths={offer.term}
               takeHomePay={income.netSalary}
               existingDeductions={income.deductions}
@@ -363,8 +384,7 @@ const ComparePage = () => {
               Compare Loan Options
             </h1>
             <p className="text-muted-foreground text-lg">
-              Choose the type of borrowing you need, then compare verified
-              offers from participating financial institutions.
+              Choose the type of borrowing you need, then compare available products and their repayment estimates from participating financial institutions.
             </p>
           </div>
         </motion.div>
@@ -434,7 +454,7 @@ const ComparePage = () => {
                       <SelectValue />
                     </SelectTrigger>
                     <SelectContent>
-                      <SelectItem value="rate">Interest Rate</SelectItem>
+                      <SelectItem value="rate">Nominal Annual Rate</SelectItem>
                       <SelectItem value="monthly">Monthly Payment</SelectItem>
                       <SelectItem value="total">Total Cost</SelectItem>
                     </SelectContent>

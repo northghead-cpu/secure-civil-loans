@@ -123,7 +123,7 @@ Deno.serve(async (req) => {
       const res = await uncached("catalogue:active", CACHE_TTL.catalogue, async () => {
         const { data, error } = await supabase
           .from("bank_products")
-          .select("id, bank_name, interest_rate, min_amount, max_amount, max_term_months, processing_days")
+          .select("id, bank_name, interest_rate, interest_rate_period, interest_calculation_method, min_term_months, rate_status, min_amount, max_amount, max_term_months, processing_days")
           .eq("active", true)
           .order("interest_rate", { ascending: true });
         if (error) throw error;
@@ -146,7 +146,7 @@ Deno.serve(async (req) => {
         async () => {
           const { data, error } = await supabase
             .from("bank_products")
-            .select("id, bank_name, interest_rate, min_amount, max_amount, max_term_months, processing_days")
+            .select("id, bank_name, interest_rate, interest_rate_period, interest_calculation_method, min_term_months, rate_status, min_amount, max_amount, max_term_months, processing_days")
             .eq("active", true);
           if (error) throw error;
           return (data ?? [])

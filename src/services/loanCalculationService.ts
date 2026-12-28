@@ -1,6 +1,9 @@
 export interface LoanCalculationInput {
   principal: number;
-  annualRate: number;
+  annualRate?: number;
+  interestRate?: number;
+  interestRatePeriod?: "annual" | "monthly";
+  interestCalculationMethod?: "reducing_balance" | "flat";
   termMonths: number;
   takeHomePay?: number | null;
   existingDeductions?: number | null;
@@ -26,9 +29,22 @@ export const calculateMonthlyPayment = (principal: number, annualRate: number, t
 };
 
 export const calculateLoan = (input: LoanCalculationInput): LoanCalculationResult => {
-  const monthlyRepayment = calculateMonthlyPayment(input.principal, input.annualRate, input.termMonths);
+  if (!Number.isFinite(input.principal) || input.principal < 0) throw new Error("Principal must be a non-negative number");
+  if (!Number.isInteger(input.termMonths) || input.termMonths <= 0) throw new Error("Term must be a positive whole number of months");
+  const rate = input.interestRate ?? input.annualRate ?? 0;
+  if (!Number.isFinite(rate) || rate < 0) throw new Error("Interest rate must be a non-negative number");
+  const period = input.interestRatePeriod ?? "annual";
+  const method = input.interestCalculationMethod ?? "reducing_balance";
+  const monthlyRate = period === "monthly" ? rate / 100 : rate / 100 / 12;
+  if (period !== "monthly" && period !== "annual") throw new Error("Unsupported interest rate period");
+  if (method !== "flat" && method !== "reducing_balance") throw new Error("Unsupported interest calculation method");
+  const monthlyRepayment = method === "flat"
+    ? (input.principal + input.principal * monthlyRate * input.termMonths) / input.termMonths
+    : calculateMonthlyPayment(input.principal, period === "monthly" ? rate * 12 : rate, input.termMonths);
   const totalRepayment = monthlyRepayment * input.termMonths;
-  const totalInterest = Math.max(0, totalRepayment - input.principal);
+  const totalInterest = method === "flat"
+    ? input.principal * monthlyRate * input.termMonths
+    : Math.max(0, totalRepayment - input.principal);
   const takeHomePay = input.takeHomePay ?? null;
   const existingDeductions = input.existingDeductions ?? 0;
   const availableIncome = takeHomePay == null ? null : Math.max(0, takeHomePay - existingDeductions);
