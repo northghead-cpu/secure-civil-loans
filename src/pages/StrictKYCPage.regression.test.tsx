@@ -136,4 +136,20 @@ describe("KYC recovery and replacement", () => {
     expect(request.body.get("file")).toBeInstanceOf(File);
     expect(screen.getByText("nrc-front.pdf")).toBeInTheDocument();
   });
+
+  it("accepts the current-month payslip after the 23rd payday", async () => {
+    mocks.rpc.mockResolvedValue({ data: "2026-12-28", error: null });
+    mocks.parse.mockResolvedValue({ success: true, pay_period: "December 2026", confidence: 95 });
+    const view = render(<MemoryRouter><StrictKYCPage /></MemoryRouter>);
+    await screen.findByRole("heading", { name: "Identity" });
+    const nrcInputs = view.container.querySelectorAll("input[type=file]");
+    fireEvent.change(nrcInputs[0], { target: { files: [new File(["nrc"], "front.png", { type: "image/png" })] } });
+    fireEvent.change(nrcInputs[1], { target: { files: [new File(["nrc"], "back.png", { type: "image/png" })] } });
+    fireEvent.click(screen.getByRole("button", { name: /Continue/ }));
+    await screen.findByRole("heading", { name: "Employment evidence" });
+    const payslipInput = view.container.querySelectorAll("input[type=file]")[0];
+    fireEvent.change(payslipInput, { target: { files: [new File(["payslip"], "december.png", { type: "image/png" })] } });
+    await screen.findByText("Accepted by OCR");
+    expect(mocks.error).not.toHaveBeenCalled();
+  });
 });
