@@ -37,6 +37,7 @@ interface PayslipSlot {
   file: File | null;
   result: PayrollParseResult | null;
   validating: boolean;
+  pdfVerified?: boolean;
 }
 const emptySlot = (): PayslipSlot => ({
   file: null,
@@ -215,11 +216,39 @@ const StrictKYCPage = () => {
     }
     setPayslips((current) =>
       current.map((slot, i) =>
-        i === index ? { file, result: null, validating: true } : slot,
+        i === index ? { file, result: null, validating: true, pdfVerified: false } : slot,
       ),
     );
     try {
-      const result = await parsePayslip(file);
+      let result: PayrollParseResult;
+      let pdfVerified = false;
+      if (file.type === "application/pdf") {
+        const expected = requiredPeriods[index];
+        if (!expected || !formData.employeeNumber.trim()) {
+          throw new Error("Enter your employee number before validating a PDF payslip.");
+        }
+        const body = new FormData();
+        body.set("file", file);
+        body.set("employeeNumber", formData.employeeNumber.trim());
+        body.set("payPeriod", `${expected.year}-${String(expected.month).padStart(2, "0")}-01`);
+        const { data, error } = await supabase.functions.invoke(
+          "upload-kyc-document?kind=payslip&validate_only=1",
+          { body },
+        );
+        if (error || data?.valid !== true || typeof data?.pay_period !== "string") {
+          throw new Error(data?.error ?? "PDF could not be matched to your employee number and required payroll month.");
+        }
+        const monthName = new Date(Date.UTC(expected.year, expected.month - 1, 1)).toLocaleString("en", { month: "long", timeZone: "UTC" });
+        result = {
+          gross_salary: null, total_deductions: null, net_salary: null,
+          employer: null, employee_number: null, pay_period: `${monthName} ${expected.year}`,
+          full_name: null, raw_text: "", confidence: 100, success: true,
+          review_flags: [{ code: "PDF_FIELDS_REVIEW", message: "PDF identity and payroll month were verified by the secure server. Salary fields require staff review." }],
+        };
+        pdfVerified = true;
+      } else {
+        result = await parsePayslip(file);
+      }
       const validation = applicationDate
         ? validatePayslipPeriod(
             result.pay_period,
@@ -258,7 +287,7 @@ const StrictKYCPage = () => {
       }
       setPayslips((current) =>
         current.map((slot, i) =>
-          i === index ? { file, result, validating: false } : slot,
+          i === index ? { file, result, validating: false, pdfVerified } : slot,
         ),
       );
       if (result.employer)
@@ -273,11 +302,11 @@ const StrictKYCPage = () => {
             current.employeeNumber || result.employee_number || "",
         }));
       toast.success(`Payslip accepted for ${validation.detected!.key}.`);
-    } catch {
+    } catch (err) {
       setPayslips((current) =>
         current.map((slot, i) => (i === index ? emptySlot() : slot)),
       );
-      toast.error("Payslip OCR failed. The document was not accepted.");
+      toast.error(err instanceof Error ? err.message : "Payslip validation failed. The document was not accepted.");
     }
   };
 
