@@ -49,7 +49,6 @@ try {
     for (const row of result.rows ?? [])
       if (typeof row.result === "string" && row.result.startsWith("PASS:"))
         console.log(row.result);
-  console.log("PASS: audit remediation migration applied");
   const securityResults = await db.exec(await fs.readFile(new URL("../supabase/tests/security/audit_remediation.sql", import.meta.url), "utf8"));
   for (const result of securityResults) for (const row of result.rows ?? []) if (typeof row.result === "string") console.log(row.result);
 } catch (error) {
