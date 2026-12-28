@@ -5,6 +5,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { toast } from "sonner";
+import { getRecentPayrollPeriods } from "@/lib/payrollPeriods";
 
 type Customer = { user_id: string; full_name: string | null; nrc_number: string | null; kyc_status: string | null; kyc_review_revision: string };
 type Details = { fullName: string; nrcNumber: string; phone: string; employer: string; employeeNumber: string };
@@ -12,17 +13,12 @@ const empty: Details = { fullName:"",nrcNumber:"",phone:"",employer:"",employeeN
 const labels: Record<keyof Details,string> = {fullName:"Full legal name",nrcNumber:"NRC number",phone:"Phone number",employer:"Employer / ministry",employeeNumber:"Employee number"};
 type Slot = {key:string;label:string;kind:string;type:string;side?:"FRONT"|"BACK";period?:string};
 function slots(): Slot[] {
- const today=new Date();
  return [
   {key:"nrc-front",label:"NRC front",kind:"nrc-front",type:"NRC",side:"FRONT"},
   {key:"nrc-back",label:"NRC back",kind:"nrc-back",type:"NRC",side:"BACK"},
   {key:"bank-statement",label:"Bank statement",kind:"bank-statement",type:"BANK_STATEMENT"},
   {key:"introductory-letter",label:"Introductory letter",kind:"introductory-letter",type:"INTRODUCTORY_LETTER"},
-  ...[1,2,3].map(n=>{
-   const month=new Date(Date.UTC(today.getUTCFullYear(),today.getUTCMonth()-n,1));
-   const period=month.toISOString().slice(0,10);
-   return {key:period,label:"Payslip — "+month.toLocaleDateString("en-ZM",{month:"long",year:"numeric",timeZone:"UTC"}),kind:"payslip",type:"PAYSLIP",period};
-  }),
+  ...getRecentPayrollPeriods().map(({period,label})=>({key:period,label:"Payslip — "+label,kind:"payslip",type:"PAYSLIP",period})),
  ];
 }
 export default function AssistedKycIntake({customers,onSaved}:{customers:Customer[];onSaved:()=>Promise<void>}) {
