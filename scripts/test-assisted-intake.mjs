@@ -31,7 +31,7 @@ if(!advisory.rows[0].name)await db.exec("create function pg_catalog.pg_advisory_
 await db.exec(await readFile(new URL("../supabase/migrations/20261117092504_assisted_customer_intake.sql",import.meta.url),"utf8"));
 
 await db.exec(`
- create function public.current_application_date() returns date language sql stable as 'select current_date';
+ create function public.current_application_date() returns date language sql stable as 'select date_trunc(''month'',current_date)::date + 21';
  create function public.required_payslip_periods(p_as_of date) returns date[]
  language sql immutable strict as '
    select array_agg((date_trunc(''month'',p_as_of)::date-make_interval(months=>offset_months))::date order by offset_months desc)
@@ -61,7 +61,7 @@ await assert.rejects(()=>submit(docs,other),/Profile changed/);
 await assert.rejects(()=>submit(docs.slice(1)),/Six/);
 await assert.rejects(()=>submit(docs.map((d,i)=>i?d:{...d,storage_path:other+"/nrc-1770000000001.pdf"})),/wrong customer/);
 await assert.rejects(()=>submit(docs.map((d,i)=>i===5?{...d,pay_period:periods[0]}:d)),/distinct payslip/);
-await assert.rejects(()=>submit(docs.map((d,i)=>i===5?{...d,pay_period:"2000-01-01"}:d)),/latest available payroll/);
+await assert.rejects(()=>submit(docs.map((d,i)=>i===5?{...d,pay_period:"2000-01-01"}:d)),/latest completed/);
 await db.query("insert into public.kyc_documents values($1,'NRC',$2,null,'PENDING',null,now())",[customer,customer+"/nrc-1700000000000.pdf"]);
 await db.query("update public.profiles set nrc_number=$1 where user_id=$2",[details.nrcNumber,other]);
 await assert.rejects(()=>submit(),/already belongs/);
