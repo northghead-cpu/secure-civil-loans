@@ -21,19 +21,61 @@ ALTER TABLE public.bank_products
 
 -- LOLC payroll product uses the publicly indicated 2.1% monthly flat benchmark.
 -- Mark pricing as indicative pending written lender confirmation; do not represent it as a binding quote.
-INSERT INTO public.bank_products (
-  bank_name, product_type, interest_rate, interest_rate_period,
-  interest_calculation_method, min_term_months, max_term_months,
-  min_amount, max_amount, processing_days, active, rate_status
-)
-SELECT
-  'LOLC Finance Zambia', 'loan_microfinance', 2.1, 'monthly',
-  'flat', 6, 60, 3000, 400000, 1, true, 'indicative'
-WHERE NOT EXISTS (
-  SELECT 1 FROM public.bank_products
+DO $$
+DECLARE
+  v_product_id uuid;
+BEGIN
+  SELECT id INTO v_product_id
+  FROM public.bank_products
   WHERE lower(trim(bank_name)) = lower('LOLC Finance Zambia')
     AND product_type = 'loan_microfinance'
-);
+  ORDER BY created_at, id
+  LIMIT 1;
+
+  IF v_product_id IS NULL THEN
+    INSERT INTO public.bank_products (
+      bank_name, product_type, interest_rate, interest_rate_period,
+      interest_calculation_method, min_term_months, max_term_months,
+      min_amount, max_amount, processing_days, active, rate_status
+    ) VALUES (
+      'LOLC Finance Zambia', 'loan_microfinance', 2.1, 'monthly',
+      'flat', 6, 60, 3000, 400000, 1, true, 'indicative'
+    );
+  ELSE
+    UPDATE public.bank_products
+    SET interest_rate = 2.1,
+        interest_rate_period = 'monthly',
+        interest_calculation_method = 'flat',
+        min_term_months = 6,
+        max_term_months = 60,
+        min_amount = 3000,
+        max_amount = 400000,
+        processing_days = 1,
+        active = true,
+        rate_status = 'indicative'
+    WHERE id = v_product_id;
+  END IF;
+END;
+$$;
+
+
+-- Extend the existing bank-product audit trigger to record changes to the new pricing fields.
+DO $
+DECLARE
+  v_definition text := pg_get_functiondef('public.audit_bank_product_change()'::regprocedure);
+BEGIN
+  v_definition := replace(
+    v_definition,
+    'IF OLD.interest_rate IS DISTINCT FROM NEW.interest_rate THEN changed_fields := changed_fields || jsonb_build_object(''interest_rate'', true); END IF;',
+    'IF OLD.interest_rate IS DISTINCT FROM NEW.interest_rate THEN changed_fields := changed_fields || jsonb_build_object(''interest_rate'', true); END IF;
+    IF OLD.interest_rate_period IS DISTINCT FROM NEW.interest_rate_period THEN changed_fields := changed_fields || jsonb_build_object(''interest_rate_period'', true); END IF;
+    IF OLD.interest_calculation_method IS DISTINCT FROM NEW.interest_calculation_method THEN changed_fields := changed_fields || jsonb_build_object(''interest_calculation_method'', true); END IF;
+    IF OLD.min_term_months IS DISTINCT FROM NEW.min_term_months THEN changed_fields := changed_fields || jsonb_build_object(''min_term_months'', true); END IF;
+    IF OLD.rate_status IS DISTINCT FROM NEW.rate_status THEN changed_fields := changed_fields || jsonb_build_object(''rate_status'', true); END IF;'
+  );
+  EXECUTE v_definition;
+END;
+$;
 
 -- Keep the server-generated handoff authorization consistent with the lender's configured rate basis.
 DO $$
