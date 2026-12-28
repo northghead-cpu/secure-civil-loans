@@ -47,7 +47,7 @@ BEGIN
       v_definition := replace(
         v_definition,
         'Annual interest rate: %s%%',
-        'Interest rate: %s%% per ' || quote_literal('') || ' || v_product.interest_rate_period || ' || quote_literal(' (') || ' || v_product.interest_calculation_method || ' || quote_literal(')')
+        $replacement$Interest rate: %s%% per ' || v_product.interest_rate_period || ' (' || v_product.interest_calculation_method || ')$replacement$
       );
       EXECUTE v_definition;
     END IF;
