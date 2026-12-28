@@ -125,7 +125,7 @@ declare
   v_oid oid;
   v_definition text;
   v_updated text;
-  v_pattern text := '\\(d->>''pay_period''\\)::date[[:space:]]+not[[:space:]]+in[[:space:]]*\\([[:space:]]*select[[:space:]]*\\(date_trunc\\(''month'',current_date\\)-make_interval\\(months=>n\\)\\)::date[[:space:]]+from[[:space:]]+generate_series\\(1,3\\)n[[:space:]]*\\)';
+  v_pattern text := '\(d->>''pay_period''\)::date[[:space:]]+not[[:space:]]+in[[:space:]]*\([[:space:]]*select[[:space:]]*\(date_trunc\(''month'',current_date\)-make_interval\(months=>n\)\)::date[[:space:]]+from[[:space:]]+generate_series\(1,3\)n[[:space:]]*\)';
   v_new text := 'not public.is_allowed_payslip_period((d->>''pay_period'')::date, public.current_application_date())';
   v_found integer := 0;
 begin
