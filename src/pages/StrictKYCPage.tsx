@@ -375,7 +375,7 @@ const StrictKYCPage = () => {
         const { data, error } = await supabase.functions.invoke(
           `upload-kyc-document?kind=${encodeURIComponent(document.field)}`,
           document.file.type === "application/pdf"
-            ? (() => { const body = new FormData(); body.set("file", document.file); body.set("employeeNumber", formData.employeeNumber.trim()); if (document.ocrPeriod) body.set("payPeriod", document.ocrPeriod); return { body }; })()
+            ? (() => { const body = new FormData(); body.set("file", document.file); body.set("employeeNumber", formData.employeeNumber.trim()); if ("ocrPeriod" in document && document.ocrPeriod) body.set("payPeriod", document.ocrPeriod); return { body }; })()
             : { body: document.file, headers: { "Content-Type": document.file.type } },
         );
         if (error || typeof data?.path !== "string") {
