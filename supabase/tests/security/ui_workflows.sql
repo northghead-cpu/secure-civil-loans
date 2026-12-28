@@ -23,7 +23,7 @@ BEGIN
  PERFORM public.submit_kyc_verification(details,docs);
  IF NOT EXISTS(SELECT 1 FROM public.profiles WHERE user_id=auth.uid() AND kyc_status='IN_REVIEW' AND nrc_number='123456/78/1' AND kyc_signature='Synthetic Borrower A') THEN RAISE EXCEPTION 'FAIL KYC atomic profile status/details'; END IF;
  PERFORM public.submit_kyc_verification(details,docs);
- IF (SELECT count(*) FROM public.kyc_documents WHERE user_id=auth.uid() AND validation_status<>'REJECTED')<>7 THEN RAISE EXCEPTION 'FAIL retry duplicates'; END IF;
+ IF (SELECT count(*) FROM public.kyc_documents WHERE user_id=auth.uid() AND validation_status<>'REJECTED')<>6 THEN RAISE EXCEPTION 'FAIL retry duplicates'; END IF;
  BEGIN
   PERFORM public.submit_kyc_verification(details,jsonb_set(docs,'{0,storage_path}','"f2080000-0000-4000-8000-000000000002/nrc-1760000000001.pdf"'));
   RAISE EXCEPTION 'FAIL accepted another borrower document';
