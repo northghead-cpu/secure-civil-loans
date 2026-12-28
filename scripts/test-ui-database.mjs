@@ -36,6 +36,9 @@ try {
                              case when extract(day from p_as_of)>=23 then 0 else 1 end,-1) periods(offset_months)';
   `);
 
+  await db.exec(await fs.readFile(new URL("../supabase/migrations/20261105082522_assessment_authorization_and_intake_repairs.sql", import.meta.url), "utf8"));
+  console.log("PASS: audit remediation migration applied");
+
   const results = await db.exec(
     await fs.readFile(
       new URL("../supabase/tests/security/ui_workflows.sql", import.meta.url),
@@ -46,7 +49,6 @@ try {
     for (const row of result.rows ?? [])
       if (typeof row.result === "string" && row.result.startsWith("PASS:"))
         console.log(row.result);
-  await db.exec(await fs.readFile(new URL("../supabase/migrations/20261105082522_assessment_authorization_and_intake_repairs.sql", import.meta.url), "utf8"));
   console.log("PASS: audit remediation migration applied");
   const securityResults = await db.exec(await fs.readFile(new URL("../supabase/tests/security/audit_remediation.sql", import.meta.url), "utf8"));
   for (const result of securityResults) for (const row of result.rows ?? []) if (typeof row.result === "string") console.log(row.result);
