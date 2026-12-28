@@ -41,12 +41,18 @@ DO $$ BEGIN
  EXCEPTION WHEN insufficient_privilege THEN NULL; END;
 END $$;
 RESET ROLE;
+UPDATE public.profiles SET kyc_status='IN_REVIEW' WHERE user_id='f2080000-0000-4000-8000-000000000002';
+INSERT INTO storage.objects(bucket_id,name)
+VALUES('kyc-documents','f2080000-0000-4000-8000-000000000002/gov-id-1760000000008.pdf');
+INSERT INTO public.kyc_documents(user_id,document_type,storage_path,validation_status)
+VALUES('f2080000-0000-4000-8000-000000000002','GOV_ID','f2080000-0000-4000-8000-000000000002/gov-id-1760000000008.pdf','PENDING');
 SELECT set_config('request.jwt.claims','{"sub":"f2080000-0000-4000-8000-000000000003","role":"authenticated","aal":"aal2"}',true);
 SET LOCAL ROLE authenticated;
 SELECT public.review_kyc_verification('f2080000-0000-4000-8000-000000000001','COMPLETED',null,(SELECT kyc_review_revision FROM public.profiles WHERE user_id='f2080000-0000-4000-8000-000000000001'));
-SELECT public.review_kyc_verification('f2080000-0000-4000-8000-000000000001','REJECTED','Synthetic correction reason',(SELECT kyc_review_revision FROM public.profiles WHERE user_id='f2080000-0000-4000-8000-000000000001'));
+SELECT public.review_kyc_verification('f2080000-0000-4000-8000-000000000002','REJECTED','Synthetic correction reason',(SELECT kyc_review_revision FROM public.profiles WHERE user_id='f2080000-0000-4000-8000-000000000002'));
 DO $$ BEGIN
- IF EXISTS(SELECT 1 FROM public.kyc_documents WHERE user_id='f2080000-0000-4000-8000-000000000001' AND validation_status<>'REJECTED') THEN RAISE EXCEPTION 'FAIL review did not reject documents'; END IF;
+ IF EXISTS(SELECT 1 FROM public.kyc_documents WHERE user_id='f2080000-0000-4000-8000-000000000001' AND validation_status<>'VALID') THEN RAISE EXCEPTION 'FAIL completion did not validate documents'; END IF;
+ IF EXISTS(SELECT 1 FROM public.kyc_documents WHERE user_id='f2080000-0000-4000-8000-000000000002' AND validation_status<>'REJECTED') THEN RAISE EXCEPTION 'FAIL rejection did not reject documents'; END IF;
 END $$;
 RESET ROLE;
 UPDATE public.profiles SET account_status='suspended' WHERE user_id='f2080000-0000-4000-8000-000000000001';
