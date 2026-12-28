@@ -1,4 +1,4 @@
-/** Strict, server-date-driven validation for the three latest completed payslip periods. */
+/** Payday-aware validation for the three latest available Zambian civil-service payslip periods. Payday is treated as the 23rd. */
 
 export interface PayslipPeriod {
   year: number;
@@ -26,12 +26,13 @@ const periodFromDate = (date: Date): PayslipPeriod => ({
   key: toKey(date.getUTCFullYear(), date.getUTCMonth() + 1),
 });
 
-/** The three calendar months immediately before the application month. */
+/** Three latest available payroll periods: current month from the 23rd, otherwise the three prior months. */
 export const getRequiredPayslipPeriods = (applicationDate: Date): PayslipPeriod[] => {
   if (Number.isNaN(applicationDate.getTime())) throw new Error("Invalid application date");
   const year = applicationDate.getUTCFullYear();
   const monthIndex = applicationDate.getUTCMonth();
-  return [3, 2, 1].map((offset) => periodFromDate(new Date(Date.UTC(year, monthIndex - offset, 1))));
+  const offsets = applicationDate.getUTCDate() >= 23 ? [2, 1, 0] : [3, 2, 1];
+  return offsets.map((offset) => periodFromDate(new Date(Date.UTC(year, monthIndex - offset, 1))));
 };
 
 /**
@@ -60,7 +61,7 @@ export const validatePayslipPeriod = (
   if (!detected) return { valid: false, reason: "OCR could not establish a unique month and year.", detected: null, required };
   if (ocrConfidence < minimumConfidence) return { valid: false, reason: "OCR confidence is below the payslip-period threshold.", detected, required };
   if (!required.some((period) => period.key === detected.key)) {
-    return { valid: false, reason: `Payslip period ${detected.key} is not one of the three latest completed calendar months.`, detected, required };
+    return { valid: false, reason: `Payslip period ${detected.key} is not one of the three latest available payroll months.`, detected, required };
   }
   return { valid: true, reason: "Payslip period is valid.", detected, required };
 };
@@ -77,7 +78,7 @@ export const validatePayslipSet = (
   const keys = parsed.map((period) => period!.key);
   if (new Set(keys).size !== keys.length) return { valid: false, reason: "Each required payslip month must be distinct.", detected: null, required };
   if (keys.length !== 3 || required.some((period) => !keys.includes(period.key))) {
-    return { valid: false, reason: "The uploaded payslips must exactly cover the three latest completed calendar months.", detected: null, required };
+    return { valid: false, reason: "The uploaded payslips must exactly cover the three latest available payroll months.", detected: null, required };
   }
   return { valid: true, reason: "All three required payslip periods are valid.", detected: null, required };
 };

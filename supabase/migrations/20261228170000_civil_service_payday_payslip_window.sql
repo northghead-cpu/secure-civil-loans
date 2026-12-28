@@ -124,7 +124,8 @@ do $migration$
 declare
   v_oid oid;
   v_definition text;
-  v_old text := '(d->>''pay_period'')::date not in (select (date_trunc(''month'',current_date)-make_interval(months=>n))::date from generate_series(1,3)n)';
+  v_updated text;
+  v_pattern text := '\(d->>''pay_period''\)::date[[:space:]]+not[[:space:]]+in[[:space:]]*\([[:space:]]*select[[:space:]]*\(date_trunc\(''month'',current_date\)-make_interval\(months=>n\)\)::date[[:space:]]+from[[:space:]]+generate_series\(1,3\)n[[:space:]]*\)';
   v_new text := 'not public.is_allowed_payslip_period((d->>''pay_period'')::date, public.current_application_date())';
   v_found integer := 0;
 begin
@@ -136,14 +137,18 @@ begin
        or (n.nspname='public' and p.proname='submit_assisted_kyc')
   loop
     v_definition := pg_get_functiondef(v_oid);
-    if position(v_old in v_definition) > 0 then
-      v_definition := replace(v_definition, v_old, v_new);
-      execute v_definition;
+    v_updated := regexp_replace(v_definition, v_pattern, v_new, 'g');
+    if v_updated <> v_definition then
+      execute v_updated;
       v_found := v_found + 1;
+    elsif position(v_new in v_definition) > 0 then
+      v_found := v_found + 1;
+    else
+      raise exception 'Payslip period predicate not found in %', v_oid::regprocedure;
     end if;
   end loop;
-  if v_found < 2 then
-    raise exception 'Expected borrower and assisted KYC period validators; patched %', v_found;
+  if v_found <> 3 then
+    raise exception 'Expected three borrower/staff KYC validators; checked %', v_found;
   end if;
 end;
 $migration$;

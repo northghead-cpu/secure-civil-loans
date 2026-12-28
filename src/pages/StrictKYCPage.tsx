@@ -312,7 +312,7 @@ const StrictKYCPage = () => {
       return;
     }
     if (!allPeriodsPresent) {
-      toast.error("All three latest completed monthly payslips are required.");
+      toast.error("Upload the three latest available monthly payslips. The current month is accepted from the 23rd.");
       return;
     }
     if (!introductoryLetter) {
@@ -375,7 +375,7 @@ const StrictKYCPage = () => {
         const { data, error } = await supabase.functions.invoke(
           `upload-kyc-document?kind=${encodeURIComponent(document.field)}`,
           document.file.type === "application/pdf"
-            ? (() => { const body = new FormData(); body.set("file", document.file); body.set("employeeNumber", formData.employeeNumber.trim()); if (document.ocrPeriod) body.set("payPeriod", document.ocrPeriod); return { body }; })()
+            ? (() => { const body = new FormData(); body.set("file", document.file); body.set("employeeNumber", formData.employeeNumber.trim()); if ("ocrPeriod" in document && document.ocrPeriod) body.set("payPeriod", document.ocrPeriod); return { body }; })()
             : { body: document.file, headers: { "Content-Type": document.file.type } },
         );
         if (error || typeof data?.path !== "string") {
@@ -550,9 +550,8 @@ const StrictKYCPage = () => {
                   Employment evidence
                 </h1>
                 <p className="text-muted-foreground mt-2">
-                  The three latest completed calendar-month payslips are
-                  mandatory. OCR determines the period; filenames are never
-                  trusted.
+                  The three latest available payroll-month payslips are mandatory. From the 23rd,
+                  the current month is included. OCR determines the period; filenames are never trusted.
                 </p>
               </div>
               <div className="rounded-xl border border-border/60 bg-muted/20 p-4">

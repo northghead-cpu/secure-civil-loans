@@ -149,6 +149,7 @@ describe("KYC recovery and replacement", () => {
     const nrcInputs = view.container.querySelectorAll("input[type=file]");
     fireEvent.change(nrcInputs[0], { target: { files: [new File(["nrc"], "front.png", { type: "image/png" })] } });
     fireEvent.change(nrcInputs[1], { target: { files: [new File(["nrc"], "back.png", { type: "image/png" })] } });
+    await waitFor(() => expect(screen.getByRole("button", { name: /Continue/ })).not.toBeDisabled());
     fireEvent.click(screen.getByRole("button", { name: /Continue/ }));
     await screen.findByRole("heading", { name: "Employment evidence" });
     const payslipInput = view.container.querySelectorAll("input[type=file]")[0];
