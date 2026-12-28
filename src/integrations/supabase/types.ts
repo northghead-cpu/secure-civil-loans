@@ -58,6 +58,10 @@ export type Database = {
           created_at: string | null
           id: string
           interest_rate: number | null
+          interest_rate_period: string | null
+          interest_calculation_method: string | null
+          min_term_months: number | null
+          rate_status: string | null
           max_amount: number | null
           max_term_months: number | null
           min_amount: number | null
@@ -70,6 +74,10 @@ export type Database = {
           created_at?: string | null
           id?: string
           interest_rate?: number | null
+          interest_rate_period?: string | null
+          interest_calculation_method?: string | null
+          min_term_months?: number | null
+          rate_status?: string | null
           max_amount?: number | null
           max_term_months?: number | null
           min_amount?: number | null
@@ -81,6 +89,10 @@ export type Database = {
           created_at?: string | null
           id?: string
           interest_rate?: number | null
+          interest_rate_period?: string | null
+          interest_calculation_method?: string | null
+          min_term_months?: number | null
+          rate_status?: string | null
           max_amount?: number | null
           max_term_months?: number | null
           min_amount?: number | null
