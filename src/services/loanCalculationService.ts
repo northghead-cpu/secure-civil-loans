@@ -29,6 +29,8 @@ export const calculateMonthlyPayment = (principal: number, annualRate: number, t
 };
 
 export const calculateLoan = (input: LoanCalculationInput): LoanCalculationResult => {
+  if (!Number.isFinite(input.principal) || input.principal < 0) throw new Error("Principal must be a non-negative number");
+  if (!Number.isInteger(input.termMonths) || input.termMonths <= 0) throw new Error("Term must be a positive whole number of months");
   const rate = input.interestRate ?? input.annualRate ?? 0;
   if (!Number.isFinite(rate) || rate < 0) throw new Error("Interest rate must be a non-negative number");
   const period = input.interestRatePeriod ?? "annual";
