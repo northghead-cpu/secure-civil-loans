@@ -28,9 +28,29 @@ INSERT INTO public.bank_products (
 )
 SELECT
   'LOLC Finance Zambia', 'loan_microfinance', 2.1, 'monthly',
-  'flat', 6, 60, 3000, 400000, NULL, true, 'indicative'
+  'flat', 6, 60, 3000, 400000, 1, true, 'indicative'
 WHERE NOT EXISTS (
   SELECT 1 FROM public.bank_products
   WHERE lower(trim(bank_name)) = lower('LOLC Finance Zambia')
     AND product_type = 'loan_microfinance'
 );
+
+-- Keep the server-generated handoff authorization consistent with the lender's configured rate basis.
+DO $$
+DECLARE
+  v_signature regprocedure := to_regprocedure('private.authorize_application_handoff_internal(uuid,uuid,numeric,integer,text)');
+  v_definition text;
+BEGIN
+  IF v_signature IS NOT NULL THEN
+    v_definition := pg_get_functiondef(v_signature);
+    IF position('Annual interest rate: %s%%' in v_definition) > 0 THEN
+      v_definition := replace(
+        v_definition,
+        'Annual interest rate: %s%%',
+        'Interest rate: %s%% per ' || quote_literal('') || ' || v_product.interest_rate_period || ' || quote_literal(' (') || ' || v_product.interest_calculation_method || ' || quote_literal(')')
+      );
+      EXECUTE v_definition;
+    END IF;
+  END IF;
+END;
+$$;
