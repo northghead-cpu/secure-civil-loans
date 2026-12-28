@@ -54,7 +54,8 @@ export async function extractPdfText(bytes:Uint8Array):Promise<string>{
   const pages=Array.isArray(extracted.text)?extracted.text:[String(extracted.text??"")];
   return pages.join("\n").slice(0,100_000);
  }finally{
-  try{await proxy.destroy();}catch{/* release is best-effort */}
+  const disposable=proxy as unknown as {destroy?:()=>Promise<void>;cleanup?:()=>Promise<void>};
+  if(disposable.destroy)await disposable.destroy();else if(disposable.cleanup)await disposable.cleanup();
  }
 }
 export const unlockPayslip = unlockPdf;

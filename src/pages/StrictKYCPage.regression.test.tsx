@@ -74,6 +74,7 @@ describe("KYC recovery and replacement", () => {
       </MemoryRouter>,
     );
     await screen.findByRole("heading", { name: "Identity" });
+    fireEvent.change(screen.getByLabelText(/Employee number/), { target: { value: "EMP-2048" } });
     const file = new File(["fixture"], "identity.png", {
       type: "image/png",
     });
@@ -113,12 +114,20 @@ describe("KYC recovery and replacement", () => {
       expect(screen.getByText("Accepted by OCR")).toBeInTheDocument(),
     );
     expect(mocks.error).not.toHaveBeenCalled();
+    mocks.invoke.mockResolvedValue({ data: { valid: true, pay_period: "2026-07-01" }, error: null });
     fireEvent.change(inputs[0], {
       target: { files: [new File(["%PDF-1.7"], "replacement.pdf", { type: "application/pdf" })] },
     });
-    await waitFor(() => expect(screen.queryByText("Accepted by OCR")).not.toBeInTheDocument());
+    await screen.findByText("PDF identity and month verified; salary fields pending review");
     expect(mocks.parse).toHaveBeenCalledTimes(2);
-    expect(mocks.error).toHaveBeenCalledWith(expect.stringContaining("Convert PDF pages to images"));
+    expect(mocks.invoke).toHaveBeenCalledWith(
+      "upload-kyc-document?kind=payslip&validate_only=1",
+      expect.objectContaining({ body: expect.any(FormData) }),
+    );
+    const pdfRequest = mocks.invoke.mock.calls.at(-1)?.[1];
+    expect(pdfRequest.body.get("employeeNumber")).toBe("EMP-2048");
+    expect(pdfRequest.body.get("payPeriod")).toBe("2026-07-01");
+    expect(mocks.error).not.toHaveBeenCalled();
   });
   it("collects employee number before a protected NRC PDF is parsed", async () => {
     const view = render(<MemoryRouter><StrictKYCPage /></MemoryRouter>);
