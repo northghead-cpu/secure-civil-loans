@@ -312,7 +312,7 @@ const StrictKYCPage = () => {
       return;
     }
     if (!allPeriodsPresent) {
-      toast.error("All three latest completed monthly payslips are required.");
+      toast.error("Upload the three latest available monthly payslips. The current month is accepted from the 23rd.");
       return;
     }
     if (!introductoryLetter) {
