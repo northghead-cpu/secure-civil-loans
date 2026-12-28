@@ -29,6 +29,17 @@ await db.exec(`
 const advisory=await db.query("select to_regprocedure('pg_catalog.pg_advisory_xact_lock(bigint)') as name");
 if(!advisory.rows[0].name)await db.exec("create function pg_catalog.pg_advisory_xact_lock(bigint) returns void language sql as 'select null::void'");
 await db.exec(await readFile(new URL("../supabase/migrations/20261117100000_assisted_customer_intake.sql",import.meta.url),"utf8"));
+
+await db.exec(`
+ create function public.current_application_date() returns date language sql stable as $ select current_date $;
+ create function public.required_payslip_periods(p_as_of date) returns date[]
+ language sql immutable strict as $
+   select array_agg((date_trunc('month',p_as_of)::date-make_interval(months=>offset_months))::date order by offset_months desc)
+   from generate_series(case when extract(day from p_as_of)>=23 then 2 else 3 end,
+                        case when extract(day from p_as_of)>=23 then 0 else 1 end,-1) periods(offset_months);
+ $;
+`);
+
 await db.query("select set_config('test.actor',$1,false),set_config('test.role','super_admin',false),set_config('test.mfa','aal2',false)",[actor]);
 await db.query("insert into auth.users values ($1),($2),($3)",[actor,customer,other]);
 await db.query("insert into public.profiles(user_id,kyc_review_revision) values ($1,$2),($3,gen_random_uuid())",[customer,revision,other]);
