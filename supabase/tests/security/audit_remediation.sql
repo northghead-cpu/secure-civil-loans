@@ -29,7 +29,7 @@ BEGIN
   PERFORM public.submit_kyc_verification(details,jsonb_set(docs,'{0,storage_path}','"f2080000-0000-4000-8000-000000000002/nrc-1760000000001.pdf"'));
   RAISE EXCEPTION 'FAIL accepted another borrower document';
  EXCEPTION WHEN raise_exception OR insufficient_privilege THEN IF SQLERRM LIKE 'FAIL%' THEN RAISE; END IF; END;
- BEGIN PERFORM public.review_kyc_verification(auth.uid(),'COMPLETED',null); RAISE EXCEPTION 'FAIL self approval';
+ BEGIN PERFORM public.review_kyc_verification(auth.uid(),'COMPLETED',null,(SELECT kyc_review_revision FROM public.profiles WHERE user_id=auth.uid())); RAISE EXCEPTION 'FAIL self approval';
  EXCEPTION WHEN raise_exception OR insufficient_privilege THEN IF SQLERRM LIKE 'FAIL%' THEN RAISE; END IF; END;
  UPDATE public.profiles SET kyc_status='COMPLETED',nrc_verified=true WHERE user_id=auth.uid();
  IF EXISTS(SELECT 1 FROM public.profiles WHERE user_id=auth.uid() AND (kyc_status='COMPLETED' OR nrc_verified)) THEN RAISE EXCEPTION 'FAIL profile self verification'; END IF;
