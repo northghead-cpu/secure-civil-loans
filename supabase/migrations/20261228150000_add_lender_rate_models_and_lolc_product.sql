@@ -60,7 +60,7 @@ $$;
 
 
 -- Extend the existing bank-product audit trigger to record changes to the new pricing fields.
-DO $
+DO $audit$
 DECLARE
   v_definition text := pg_get_functiondef('public.audit_bank_product_change()'::regprocedure);
 BEGIN
@@ -73,9 +73,10 @@ BEGIN
     IF OLD.min_term_months IS DISTINCT FROM NEW.min_term_months THEN changed_fields := changed_fields || jsonb_build_object(''min_term_months'', true); END IF;
     IF OLD.rate_status IS DISTINCT FROM NEW.rate_status THEN changed_fields := changed_fields || jsonb_build_object(''rate_status'', true); END IF;'
   );
+  IF position('interest_rate_period' in v_definition) = 0 THEN RAISE EXCEPTION 'Bank-product pricing audit fields were not added'; END IF;
   EXECUTE v_definition;
 END;
-$;
+$audit$;
 
 -- Keep the server-generated handoff authorization consistent with the lender's configured rate basis.
 DO $$
