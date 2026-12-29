@@ -42,7 +42,7 @@ language sql
 stable
 security invoker
 set search_path=''
-as $
+as $$
   select p_period is not null
     and p_period = date_trunc('month', p_period)::date
     and p_period = any(public.required_payslip_periods(p_as_of));
