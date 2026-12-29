@@ -1,7 +1,4 @@
 import createQpdf from "npm:@neslinesli93/qpdf-wasm@0.3.1";
-import { readFile } from "node:fs/promises";
-import { createRequire } from "node:module";
-import { pathToFileURL } from "node:url";
 import { PDFDocument } from "npm:pdf-lib@1.17.1";
 import { getDocumentProxy, extractText } from "npm:unpdf@2.2.1";
 import { validateDocument, MAX_DOCUMENT_BYTES } from "./validate.ts";
@@ -10,8 +7,10 @@ import { RequestError } from "../_shared/request-security.ts";
 type QpdfModule={FS:{writeFile:(path:string,bytes:Uint8Array)=>void;readFile:(path:string)=>Uint8Array;unlink:(path:string)=>void};callMain:(args:string[])=>number};
 export async function createQpdfModule():Promise<QpdfModule>{
  const factory=createQpdf as unknown as (options:Record<string,unknown>)=>Promise<QpdfModule>;
- const entry=createRequire(import.meta.url).resolve("@neslinesli93/qpdf-wasm");
- return factory({noInitialRun:true,print:()=>{},printErr:()=>{},wasmBinary:await readFile(new URL("./qpdf.wasm",pathToFileURL(entry)))});
+ const packageEntry=import.meta.resolve("npm:@neslinesli93/qpdf-wasm@0.3.1");
+ const wasmUrl=new URL("./qpdf.wasm",packageEntry);
+ const wasmBinary=await Deno.readFile(wasmUrl);
+ return factory({noInitialRun:true,print:()=>{},printErr:()=>{},wasmBinary});
 }
 
 const months=["jan","feb","mar","apr","may","jun","jul","aug","sep","oct","nov","dec"];
