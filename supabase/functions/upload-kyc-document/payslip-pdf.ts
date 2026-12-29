@@ -15,13 +15,15 @@ export async function createQpdfModule():Promise<QpdfModule>{
 
 const months=["jan","feb","mar","apr","may","jun","jul","aug","sep","oct","nov","dec"];
 function monthFromLabelledValue(value:string):string|null {
- const named=value.match(/\b(january|february|march|april|may|june|july|august|september|october|november|december)\s+(20\d{2})\b/i);
- if(named)return named[2]+"-"+String(months.indexOf(named[1].slice(0,3).toLowerCase())+1).padStart(2,"0");
- const iso=value.match(/\b(20\d{2})[-/](0?[1-9]|1[0-2])(?:[-/](0?[1-9]|[12]\d|3[01]))?\b/);
- if(iso)return iso[1]+"-"+iso[2].padStart(2,"0");
- const dmy=value.match(/\b(0?[1-9]|[12]\d|3[01])[-/](0?[1-9]|1[0-2])[-/](20\d{2})\b/);
- if(dmy)return dmy[3]+"-"+dmy[2].padStart(2,"0");
- return null;
+ const candidates:Array<{index:number;month:string}>=[];
+ const named=/\\b(january|february|march|april|may|june|july|august|september|october|november|december)\\s+(20\\d{2})\\b/i.exec(value);
+ if(named)candidates.push({index:named.index,month:named[2]+"-"+String(months.indexOf(named[1].slice(0,3).toLowerCase())+1).padStart(2,"0")});
+ const iso=/\\b(20\\d{2})[-/](0?[1-9]|1[0-2])(?:[-/](0?[1-9]|[12]\\d|3[01]))?\\b/.exec(value);
+ if(iso)candidates.push({index:iso.index,month:iso[1]+"-"+iso[2].padStart(2,"0")});
+ const dmy=/\\b(0?[1-9]|[12]\\d|3[01])[-/](0?[1-9]|1[0-2])[-/](20\\d{2})\\b/.exec(value);
+ if(dmy)candidates.push({index:dmy.index,month:dmy[3]+"-"+dmy[2].padStart(2,"0")});
+ candidates.sort((left,right)=>left.index-right.index);
+ return candidates[0]?.month??null;
 }
 export function pageMatches(text:string,employee:string,period:string):boolean {
  const normalizedEmployee=employee.toUpperCase().replace(/[^A-Z0-9]/g,"");
