@@ -5,6 +5,11 @@ Deno.test("month matching uses employee and pay-month labels, not deduction date
  check(pageMatches("EMPLOYEE NO NRC\n00174559 123456/78/1\nPAY MONTH 2026-09-30","00174559","2026-09-01"));
  check(!pageMatches("EMPLOYEE NO 00174559 PAY MONTH 2026-09-30 Deduction October 2026","00174559","2026-10-01"));
  check(!pageMatches("EMPLOYEE NO 999999 PAY MONTH 2026-09-30","00174559","2026-09-01"));
+ check(pageMatches("EMPLOYEE NO NRC\n00174559 123456/78/1\nPAY MONTH\n31/12/2026","00174559","2026-12-01"));
+ check(pageMatches("STAFF NO: 00174559\nPAY PERIOD: December 2026","00174559","2026-12-01"));
+ check(pageMatches("PAYROLL NUMBER - 00174559\nSALARY MONTH 2026/12","00174559","2026-12-01"));
+ check(!pageMatches("EMPLOYEE NO 00174559\nDEDUCTION DATE 31/12/2026","00174559","2026-12-01"));
+ check(!pageMatches("EMPLOYEE NO 999999\nPAY MONTH December 2026","00174559","2026-12-01"));
 });
 Deno.test({name:"encrypted multi-month PDF unlocks and returns matching pages only",sanitizeResources:false,sanitizeOps:false,fn:async()=>{
  const doc=await PDFDocument.create();const font=await doc.embedFont(StandardFonts.Helvetica);

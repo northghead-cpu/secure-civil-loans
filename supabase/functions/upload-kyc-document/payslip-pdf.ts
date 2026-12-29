@@ -14,21 +14,37 @@ export async function createQpdfModule():Promise<QpdfModule>{
 }
 
 const months=["jan","feb","mar","apr","may","jun","jul","aug","sep","oct","nov","dec"];
+function monthFromLabelledValue(value:string):string|null {
+ const candidates:Array<{index:number;month:string}>=[];
+ const named=/\\b(january|february|march|april|may|june|july|august|september|october|november|december)\\s+(20\\d{2})\\b/i.exec(value);
+ if(named)candidates.push({index:named.index,month:named[2]+"-"+String(months.indexOf(named[1].slice(0,3).toLowerCase())+1).padStart(2,"0")});
+ const iso=/\\b(20\\d{2})[-/](0?[1-9]|1[0-2])(?:[-/](0?[1-9]|[12]\\d|3[01]))?\\b/.exec(value);
+ if(iso)candidates.push({index:iso.index,month:iso[1]+"-"+iso[2].padStart(2,"0")});
+ const dmy=/\\b(0?[1-9]|[12]\\d|3[01])[-/](0?[1-9]|1[0-2])[-/](20\\d{2})\\b/.exec(value);
+ if(dmy)candidates.push({index:dmy.index,month:dmy[3]+"-"+dmy[2].padStart(2,"0")});
+ candidates.sort((left,right)=>left.index-right.index);
+ return candidates[0]?.month??null;
+}
 export function pageMatches(text:string,employee:string,period:string):boolean {
- const normalized=employee.replace(/\s/g,"").toUpperCase();
- const ids=[...text.matchAll(/(?:EMPLOYEE\s*(?:NO\.?|NUMBER|ID)|PAYROLL\s*(?:NO\.?|NUMBER))\s*(?:NRC\s*)?[:#-]?\s*([A-Z0-9/-]{3,50})/gi)].map(m=>m[1].toUpperCase());
- if(!ids.includes(normalized))return false;
- const dates=[...text.matchAll(/(?:PAY\s*MONTH|PAY\s*PERIOD|SALARY\s*MONTH)\s*[:#-]?\s*(\d{4}[-/]\d{2}(?:[-/]\d{2})?|[A-Za-z]+\s+\d{4}|\d{2}[-/]\d{4})/gi)];
- return dates.some(m=>{
-  const value=m[1];let year="",month="";
-  const iso=value.match(/^(\d{4})[-/](\d{2})/);
-  const named=value.match(/^([A-Za-z]+)\s+(\d{4})$/);
-  const numeric=value.match(/^(\d{2})[-/](\d{4})$/);
-  if(iso){year=iso[1];month=iso[2];}
-  else if(named){year=named[2];month=String(months.indexOf(named[1].slice(0,3).toLowerCase())+1).padStart(2,"0");}
-  else if(numeric){year=numeric[2];month=numeric[1];}
-  return year+"-"+month+"-01"===period;
- });
+ const normalizedEmployee=employee.toUpperCase().replace(/[^A-Z0-9]/g,"");
+ if(!normalizedEmployee||!/^\d{4}-(0[1-9]|1[0-2])-01$/.test(period))return false;
+ // PDF text extraction may split labels and values across lines/columns. Keep
+ // matching anchored to the employee/payroll field to avoid NRC or salary collisions.
+ const employeeLabel=/(?:EMPLOYEE\s*(?:NO\.?|NUMBER|ID)|PAYROLL\s*(?:NO\.?|NUMBER)|STAFF\s*(?:NO\.?|NUMBER))\b[\s:：#-]*(?:NRC\b[\s:：#-]*)?/i;
+ const employeeField=text.match(employeeLabel);
+ if(!employeeField)return false;
+ const afterLabel=text.slice((employeeField.index??0)+employeeField[0].length,(employeeField.index??0)+employeeField[0].length+180);
+ const tokens=afterLabel.toUpperCase().match(/[A-Z0-9/-]{3,50}/g)??[];
+ const employeeMatches=tokens.some(token=>token.replace(/[^A-Z0-9]/g,"")===normalizedEmployee);
+ if(!employeeMatches)return false;
+ // Only dates explicitly associated with the payroll period qualify. Deduction,
+ // transaction and bank-credit dates elsewhere on the page are deliberately ignored.
+ const periodLabels=/(?:PAY\s*MONTH|PAY\s*PERIOD|SALARY\s*MONTH|SALARY\s*PERIOD|FOR\s+THE\s+MONTH\s+OF)\b[\s:：#-]*/gi;
+ for(const match of text.matchAll(periodLabels)){
+  const value=text.slice((match.index??0)+match[0].length,(match.index??0)+match[0].length+120);
+  if(monthFromLabelledValue(value)===period.slice(0,7))return true;
+ }
+ return false;
 }
 export async function unlockPdf(bytes:Uint8Array,employee:string):Promise<Uint8Array>{
  try{await PDFDocument.load(bytes,{ignoreEncryption:false});return bytes;}catch{
