@@ -22,6 +22,7 @@ import type { PayslipReviewFlag } from "@/services/smartZambiaPayslip";
 import { PayslipForensics } from "@/components/PayslipForensics";
 type Profile = {
   user_id: string;
+  created_at: string;
   full_name: string | null;
   nrc_number: string | null;
   employee_number: string | null;
@@ -55,7 +56,7 @@ export default function UsersKYC() {
   const [documentsLoading, setDocumentsLoading] = useState(false);
   const [reason, setReason] = useState("");
   const [saving, setSaving] = useState(false);
-  const [payrollChecks, setPayrollChecks] = useState<Record<string, { busy: boolean; flags?: PayslipReviewFlag[]; error?: boolean }>>({});
+  const [payrollChecks, setPayrollChecks] = useState<Record<string, { busy: boolean; flags?: PayslipReviewFlag[]; confidence?: number | null; method?: string; extracted?: { name: string | null; employee: string | null; period: string | null; gross: number | null; deductions: number | null; net: number | null }; error?: string }>>({});
   const selectionGeneration = useRef(0);
   const checkPayslip = async (document: Document) => {
     if (!selected) return;
@@ -63,21 +64,53 @@ export default function UsersKYC() {
     const generation = selectionGeneration.current;
     setPayrollChecks(current => ({ ...current, [document.id]: { busy: true } }));
     try {
-      // Storage enforces the staff session/MFA rules; do not use a service key.
-      const [{ data, error }, { parsePayslip }, { reviewPayslip }] = await Promise.all([
-        supabase.storage.from("kyc-documents").download(document.storage_path, {}, { cache: "no-store" }),
-        import("@/services/payrollParsingService"),
+      const { data, error } = await supabase.storage.from("kyc-documents").download(document.storage_path, {}, { cache: "no-store" });
+      if (error || !data || data.size > 5 * 1024 * 1024) throw new Error("Evidence could not be downloaded or exceeds the 5 MB analysis limit.");
+      if (generation !== selectionGeneration.current) return;
+      const [{ reviewPayslip }, { parseSmartZambiaPayslip }] = await Promise.all([
         import("@/services/payslipReviewService"),
+        import("@/services/smartZambiaPayslip"),
       ]);
-      if (error || !data || data.size > 5 * 1024 * 1024 || !["image/png", "image/jpeg"].includes(data.type)) throw new Error("Unreadable evidence");
+      let flags: PayslipReviewFlag[] = [];
+      let confidence: number | null = null;
+      let method = "";
+      let extracted: { name: string | null; employee: string | null; period: string | null; gross: number | null; deductions: number | null; net: number | null } | undefined;
+      if (["image/png", "image/jpeg"].includes(data.type)) {
+        const { parsePayslip } = await import("@/services/payrollParsingService");
+        const parsed = await parsePayslip(new File([data], "payslip", { type: data.type }));
+        confidence = parsed.confidence;
+        method = "Tesseract OCR";
+        flags = reviewPayslip(parsed, { name: expected.full_name, nrc: expected.nrc_number, period: document.pay_period });
+        extracted = { name: parsed.full_name, employee: parsed.employee_number, period: parsed.pay_period, gross: parsed.gross_salary, deductions: parsed.total_deductions, net: parsed.net_salary };
+        if (!parsed.success) throw new Error(parsed.error || "OCR could not read this image.");
+      } else if (data.type === "application/pdf") {
+        const form = new FormData();
+        form.append("file", new File([data], "payslip.pdf", { type: "application/pdf" }));
+        form.append("employeeNumber", expected.employee_number || "");
+        form.append("payPeriod", document.pay_period || "");
+        const { data: extraction, error: extractionError } = await supabase.functions.invoke(
+          "upload-kyc-document?kind=payslip&extract_only=1&target_user_id=" + encodeURIComponent(expected.user_id),
+          { body: form },
+        );
+        if (extractionError || !extraction?.text) throw new Error("PDF has no extractable text. OCR for scanned PDF pages is not yet available.");
+        method = "Native PDF text extraction (not OCR)";
+        const parsed = parseSmartZambiaPayslip(extraction.text, 100);
+        if (parsed) {
+          flags = parsed.review_flags;
+          extracted = { name: parsed.full_name, employee: parsed.employee_number, period: parsed.pay_period, gross: parsed.gross_salary, deductions: parsed.total_deductions, net: parsed.net_salary };
+          if (expected.full_name && parsed.full_name && expected.full_name.trim().toLowerCase() !== parsed.full_name.trim().toLowerCase()) flags.push({ code: "NAME_MISMATCH", message: "Extracted name differs from the profile." });
+          if (document.pay_period && parsed.pay_period && !parsed.pay_period.toLowerCase().includes(new Date(document.pay_period + "T00:00:00").toLocaleString("en", { month: "long" }).toLowerCase())) flags.push({ code: "PERIOD_MISMATCH", message: "Extracted pay month differs from the selected document month." });
+        } else {
+          flags = [{ code: "UNRECOGNIZED_LAYOUT", message: "Text was extracted, but the document does not match the configured Smart Zambia layout. Manual review is required." }];
+        }
+      } else {
+        throw new Error("Unsupported document type for OCR analysis.");
+      }
       if (generation !== selectionGeneration.current) return;
-      const parsed = await parsePayslip(new File([data], "payslip", { type: data.type }));
+      setPayrollChecks(current => ({ ...current, [document.id]: { busy: false, flags, confidence, method, extracted } }));
+    } catch (error) {
       if (generation !== selectionGeneration.current) return;
-      const flags = reviewPayslip(parsed, { name: expected.full_name, nrc: expected.nrc_number, period: document.pay_period });
-      setPayrollChecks(current => ({ ...current, [document.id]: { busy: false, flags } }));
-    } catch {
-      if (generation !== selectionGeneration.current) return;
-      setPayrollChecks(current => ({ ...current, [document.id]: { busy: false, error: true } }));
+      setPayrollChecks(current => ({ ...current, [document.id]: { busy: false, error: error instanceof Error ? error.message : "Analysis failed." } }));
     }
   };
   const load = useCallback(async () => {
@@ -89,9 +122,9 @@ export default function UsersKYC() {
           untypedDb
             .from("profiles")
             .select(
-              "user_id,full_name,nrc_number,employee_number,kyc_status,kyc_submitted_at,kyc_signature,kyc_review_revision",
+              "user_id,created_at,full_name,nrc_number,employee_number,kyc_status,kyc_submitted_at,kyc_signature,kyc_review_revision",
             )
-            .order("user_id")
+            .order("created_at", { ascending: false })
             .range(from, to),
         ),
       );
@@ -295,10 +328,12 @@ export default function UsersKYC() {
                         <div className="mt-3 space-y-2">
                           <PayslipForensics key={d.id} documentId={d.id} />
                           <Button size="sm" variant="outline" disabled={payrollChecks[d.id]?.busy} onClick={() => void checkPayslip(d)}>
-                            {payrollChecks[d.id]?.busy ? "Checking payslip…" : "Check payslip consistency"}
+                            {payrollChecks[d.id]?.busy ? "Checking payslip…" : "Run OCR / consistency analysis"}
                           </Button>
                           <p className="text-xs text-muted-foreground">Advisory OCR checks only. Inspect the original and verify with the issuer; these checks do not authenticate a payslip or make a lending decision.</p>
-                          {payrollChecks[d.id]?.error && <p role="alert">The check could not complete. Review the original evidence or retry.</p>}
+                          {payrollChecks[d.id]?.error && <p role="alert">{payrollChecks[d.id]?.error}</p>}
+                          {payrollChecks[d.id]?.method && <p className="text-sm font-medium">{payrollChecks[d.id]?.method}{payrollChecks[d.id]?.confidence != null ? " · OCR confidence " + payrollChecks[d.id]?.confidence?.toFixed(1) + "%" : " · Confidence score not applicable"}</p>}
+                          {payrollChecks[d.id]?.extracted && <dl className="grid grid-cols-2 gap-2 text-sm">{Object.entries({Name:payrollChecks[d.id].extracted!.name, "Employee number":payrollChecks[d.id].extracted!.employee, "Pay period":payrollChecks[d.id].extracted!.period, "Gross (ZMW)":payrollChecks[d.id].extracted!.gross, "Deductions (ZMW)":payrollChecks[d.id].extracted!.deductions, "Net (ZMW)":payrollChecks[d.id].extracted!.net}).map(([label,value])=><div key={label}><dt className="text-muted-foreground">{label}</dt><dd>{value ?? "Not extracted"}</dd></div>)}</dl>}
                           {payrollChecks[d.id]?.flags && (
                             payrollChecks[d.id].flags!.length ? <ul className="list-disc pl-5 text-sm">{payrollChecks[d.id].flags!.map(flag => <li key={flag.code}>{flag.message}</li>)}</ul>
                               : <p className="text-sm">No inconsistencies detected by these checks. Authenticity remains unverified.</p>
