@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { useNavigate } from "react-router-dom";
+import { useNavigate, useSearchParams } from "react-router-dom";
 import { Helmet } from "react-helmet-async";
 import { motion } from "framer-motion";
 import Navbar from "@/components/Navbar";
@@ -56,9 +56,22 @@ const PRODUCT_TYPE_LABELS: Record<ProductType, string> = {
 };
 
 const ComparePage = () => {
-  const [amount, setAmount] = useState([100000]);
+  const [searchParams] = useSearchParams();
+  const staffBorrowerId = searchParams.get("staff_borrower");
+  const staffMode = Boolean(staffBorrowerId);
+  const requestedAmount = Number(searchParams.get("amount"));
+  const requestedTerm = Number(searchParams.get("term"));
+  const [amount, setAmount] = useState([
+    Number.isFinite(requestedAmount) && requestedAmount > 0
+      ? requestedAmount
+      : 100000,
+  ]);
   const [sortBy, setSortBy] = useState("rate");
-  const [termFilter, setTermFilter] = useState("all");
+  const [termFilter, setTermFilter] = useState(
+    Number.isInteger(requestedTerm) && requestedTerm > 0
+      ? String(requestedTerm)
+      : "all",
+  );
   const [providerFilter, setProviderFilter] = useState("all");
   const [selectedOffer, setSelectedOffer] = useState<LoanOffer | null>(null);
   const [products, setProducts] = useState<BankProduct[]>([]);
@@ -68,20 +81,52 @@ const ComparePage = () => {
     netSalary: number | null;
     deductions: number | null;
   }>({ netSalary: null, deductions: null });
+  const [comparisonBorrowerName, setComparisonBorrowerName] = useState<string | null>(null);
   const navigate = useNavigate();
   const { user, profile, loading, profileLoading, refreshProfile } = useAuth();
-  const { hasRole } = useRBAC();
+  const { hasRole, loading: rbacLoading } = useRBAC();
   const [accessCheckComplete, setAccessCheckComplete] = useState(false);
+
   useEffect(() => {
     let cancelled = false;
-    if (loading) return;
+    if (loading || rbacLoading) return;
     if (!user) {
       navigate("/login?next=%2Fcompare", { replace: true });
       return;
     }
     const checkKycAccess = async () => {
       try {
-        // Fetch the latest profile before deciding access; initial context state may be null.
+        const isAdmin =
+          hasRole("super_admin") || hasRole("admin") || hasRole("super_user");
+
+        if (staffMode) {
+          if (!isAdmin || !staffBorrowerId) {
+            setProductsError("Staff-assisted comparisons require an authorized admin session.");
+            setAccessCheckComplete(true);
+            return;
+          }
+          const { data: borrowerProfile, error: borrowerError } = await supabase
+            .from("profiles")
+            .select("user_id,full_name,kyc_status,account_status")
+            .eq("user_id", staffBorrowerId)
+            .maybeSingle();
+          if (cancelled) return;
+          if (borrowerError) throw borrowerError;
+          if (
+            !borrowerProfile ||
+            borrowerProfile.account_status !== "active" ||
+            !["VERIFIED", "COMPLETED"].includes(borrowerProfile.kyc_status ?? "")
+          ) {
+            setProductsError("Only active borrowers with verified profiles can be compared.");
+            setAccessCheckComplete(true);
+            return;
+          }
+          setProductsError(null);
+          setComparisonBorrowerName(borrowerProfile.full_name || "Verified borrower");
+          setAccessCheckComplete(true);
+          return;
+        }
+
         const { data: latestProfile, error: profileError } = await supabase
           .from("profiles")
           .select("kyc_status")
@@ -89,20 +134,19 @@ const ComparePage = () => {
           .maybeSingle();
         if (cancelled) return;
         if (profileError) throw profileError;
-        const isAdmin =
-          hasRole("super_admin") || hasRole("admin") || hasRole("super_user");
         const status = latestProfile?.kyc_status;
         if (!isAdmin && status !== "VERIFIED" && status !== "COMPLETED") {
           navigate("/apply", { replace: true });
           return;
         }
-        // Refresh the shared context only after the authoritative access check succeeds.
         void refreshProfile().catch(() => undefined);
         setAccessCheckComplete(true);
       } catch {
         if (!cancelled) {
           setProductsError(
-            "We couldn't verify your profile status. Please refresh and try again.",
+            staffMode
+              ? "We couldn't verify the selected borrower's profile. Please refresh and try again."
+              : "We couldn't verify your profile status. Please refresh and try again.",
           );
           setAccessCheckComplete(true);
         }
@@ -112,13 +156,18 @@ const ComparePage = () => {
     return () => {
       cancelled = true;
     };
-  }, [user, loading, refreshProfile, hasRole, navigate]);
+  }, [user, loading, rbacLoading, refreshProfile, hasRole, navigate, staffMode, staffBorrowerId]);
+
   useEffect(() => {
     if (!user) return;
     let cancelled = false;
     const loadProducts = async () => {
       setProductsLoading(true);
-      setProductsError(null);
+      setProductsError((current) =>
+        current?.includes("profile") || current?.includes("admin session")
+          ? current
+          : null,
+      );
       const { data, error } = await supabase
         .from("bank_products")
         .select(
@@ -128,9 +177,7 @@ const ComparePage = () => {
         .order("interest_rate", { ascending: true });
       if (cancelled) return;
       if (error) {
-        setProductsError(
-          "We couldn't load current lender offers. Please try again.",
-        );
+        setProductsError("We couldn't load current lender offers. Please try again.");
         setProducts([]);
       } else {
         const validProducts = (data ?? [])
@@ -151,51 +198,55 @@ const ComparePage = () => {
       }
       setProductsLoading(false);
     };
-    loadProducts();
+    void loadProducts();
     return () => {
       cancelled = true;
     };
   }, [user]);
+
   useEffect(() => {
-    if (
-      !user ||
-      (profile?.kyc_status !== "VERIFIED" &&
-        profile?.kyc_status !== "COMPLETED")
-    )
-      return;
+    const incomeUserId = staffMode ? staffBorrowerId : user?.id;
+    const eligible =
+      staffMode
+        ? Boolean(comparisonBorrowerName)
+        : profile?.kyc_status === "VERIFIED" || profile?.kyc_status === "COMPLETED";
+    if (!user || !incomeUserId || !accessCheckComplete || !eligible) return;
     let cancelled = false;
     const loadVerifiedIncome = async () => {
       const { data } = await supabase
         .from("loan_applications")
         .select("net_salary, deductions, created_at")
-        .eq("user_id", user.id)
+        .eq("user_id", incomeUserId)
         .eq("verification_passed", true)
         .order("created_at", { ascending: false })
         .limit(1)
         .maybeSingle();
-      if (!cancelled && data)
+      if (!cancelled && data) {
         setIncome({ netSalary: data.net_salary, deductions: data.deductions });
+      }
     };
-    loadVerifiedIncome();
+    void loadVerifiedIncome();
     return () => {
       cancelled = true;
     };
-  }, [user, profile?.kyc_status]);
+  }, [user, profile?.kyc_status, staffMode, staffBorrowerId, comparisonBorrowerName, accessCheckComplete]);
+
   const matchesFilters = (p: BankProduct) => {
     const min = p.min_amount ?? 0;
     const max = p.max_amount ?? Number.MAX_SAFE_INTEGER;
     const maxTerm = p.max_term_months ?? 0;
     const minTerm = p.min_term_months ?? 1;
-    const requestedTerm = termFilter === "all" ? maxTerm : Number(termFilter);
+    const requested = termFilter === "all" ? maxTerm : Number(termFilter);
     return (
       Number.isFinite(amount[0]) &&
       amount[0] > 0 &&
       amount[0] >= min &&
       amount[0] <= max &&
-      maxTerm >= requestedTerm &&
-      requestedTerm >= minTerm
+      maxTerm >= requested &&
+      requested >= minTerm
     );
   };
+
   const makeOffer = (p: BankProduct): LoanOffer => {
     const term =
       termFilter === "all" ? (p.max_term_months ?? 0) : Number(termFilter);
@@ -230,6 +281,7 @@ const ComparePage = () => {
       productType: p.product_type,
     };
   };
+
   const offers = useMemo<LoanOffer[]>(
     () =>
       products
@@ -259,11 +311,13 @@ const ComparePage = () => {
   const sortedOffers = (items: LoanOffer[]) =>
     [...items].sort((a, b) =>
       sortBy === "rate"
-        ? (a.rate * (a.ratePeriod === "monthly" ? 12 : 1)) - (b.rate * (b.ratePeriod === "monthly" ? 12 : 1))
+        ? (a.rate * (a.ratePeriod === "monthly" ? 12 : 1)) -
+          (b.rate * (b.ratePeriod === "monthly" ? 12 : 1))
         : sortBy === "monthly"
           ? a.monthlyPayment - b.monthlyPayment
           : a.totalCost - b.totalCost,
     );
+
   const renderOffers = (
     items: LoanOffer[],
     emptyTitle: string,
@@ -286,7 +340,7 @@ const ComparePage = () => {
         </p>
         <div className="mx-auto mt-5 inline-flex items-center gap-2 rounded-full border border-border/60 bg-background px-3 py-1.5 text-sm text-muted-foreground">
           <CheckCircle2 className="h-4 w-4 text-primary" />
-          Your profile is verified
+          {staffMode ? "Borrower profile verified" : "Your profile is verified"}
         </div>
       </motion.div>
     ) : (
@@ -310,7 +364,11 @@ const ComparePage = () => {
                   {offer.processingTime && (
                     <span>Processing: {offer.processingTime}</span>
                   )}
-                  {offer.rateStatus !== "partner_confirmed" && <span className="font-medium text-amber-700">Indicative terms — lender confirmation pending</span>}
+                  {offer.rateStatus !== "partner_confirmed" && (
+                    <span className="font-medium text-amber-700">
+                      Indicative terms — lender confirmation pending
+                    </span>
+                  )}
                   <span>Maximum: K{offer.maxAmount.toLocaleString()}</span>
                 </div>
               </div>
@@ -319,7 +377,10 @@ const ComparePage = () => {
                   <p className="text-2xl font-display font-bold text-foreground">
                     {offer.rate}%
                   </p>
-                  <p className="text-xs text-muted-foreground">{offer.ratePeriod === "monthly" ? "Monthly" : "Annual"} · {offer.calculationMethod === "flat" ? "Flat" : "Reducing balance"}</p>
+                  <p className="text-xs text-muted-foreground">
+                    {offer.ratePeriod === "monthly" ? "Monthly" : "Annual"} ·{" "}
+                    {offer.calculationMethod === "flat" ? "Flat" : "Reducing balance"}
+                  </p>
                 </div>
                 <div>
                   <p className="text-2xl font-display font-bold text-foreground">
@@ -333,9 +394,13 @@ const ComparePage = () => {
                   </p>
                 </div>
               </div>
-              <Button onClick={() => setSelectedOffer(offer)}>
-                View offer <ArrowRight className="w-4 h-4" />
-              </Button>
+              {staffMode ? (
+                <Badge variant="secondary">Comparison only</Badge>
+              ) : (
+                <Button onClick={() => setSelectedOffer(offer)}>
+                  View offer <ArrowRight className="w-4 h-4" />
+                </Button>
+              )}
             </div>
             <OfferCalculator
               amount={amount[0]}
@@ -352,6 +417,7 @@ const ComparePage = () => {
       </div>
     );
   };
+
   if (
     loading ||
     profileLoading ||
@@ -364,6 +430,7 @@ const ComparePage = () => {
         <Loader2 className="w-8 h-8 animate-spin text-muted-foreground" />
       </div>
     );
+
   return (
     <div className="min-h-screen bg-background">
       <Helmet>
@@ -385,12 +452,27 @@ const ComparePage = () => {
           animate={{ opacity: 1, y: 0 }}
         >
           <div className="max-w-3xl">
+            {staffMode && (
+              <Badge variant="outline" className="mb-3">
+                Admin-assisted comparison
+              </Badge>
+            )}
             <h1 className="text-3xl md:text-4xl font-display font-bold text-foreground mb-2">
-              Compare Loan Options
+              {staffMode
+                ? `Compare loan options for ${comparisonBorrowerName ?? "borrower"}`
+                : "Compare Loan Options"}
             </h1>
             <p className="text-muted-foreground text-lg">
-              Choose the type of borrowing you need, then compare available products and their repayment estimates from participating financial institutions.
+              {staffMode
+                ? "Review the available lender products and repayment estimates on behalf of this verified borrower."
+                : "Choose the type of borrowing you need, then compare available products and their repayment estimates from participating financial institutions."}
             </p>
+            {staffMode && (
+              <p className="mt-3 rounded-lg border border-border bg-muted/30 p-3 text-sm text-muted-foreground">
+                Comparison only. This page does not create a lender handoff,
+                record borrower consent or submit an application to a lender.
+              </p>
+            )}
           </div>
         </motion.div>
         <div className="container mx-auto px-4 lg:px-8 mt-6">
@@ -417,7 +499,7 @@ const ComparePage = () => {
                     min="1"
                     step="1"
                     value={amount[0]}
-                    onChange={(e) => setAmount([Number(e.target.value)])}
+                    onChange={(event) => setAmount([Number(event.target.value)])}
                   />
                   <p className="mt-1 text-xs text-muted-foreground">
                     Enter the amount you need. Product limits are shown in each
@@ -438,12 +520,12 @@ const ComparePage = () => {
                         {
                           length: Math.max(
                             1,
-                            ...products.map((p) => p.max_term_months),
+                            ...products.map((product) => product.max_term_months),
                           ),
                         },
-                        (_, i) => (
-                          <SelectItem key={i + 1} value={String(i + 1)}>
-                            {i + 1} month{i ? "s" : ""}
+                        (_, index) => (
+                          <SelectItem key={index + 1} value={String(index + 1)}>
+                            {index + 1} month{index ? "s" : ""}
                           </SelectItem>
                         ),
                       )}
@@ -553,12 +635,14 @@ const ComparePage = () => {
         </div>
       </main>
       <Footer />
-      <LenderHandoffModal
-        open={Boolean(selectedOffer)}
-        offer={selectedOffer}
-        requestedAmount={amount[0]}
-        onClose={() => setSelectedOffer(null)}
-      />
+      {!staffMode && (
+        <LenderHandoffModal
+          open={Boolean(selectedOffer)}
+          offer={selectedOffer}
+          requestedAmount={amount[0]}
+          onClose={() => setSelectedOffer(null)}
+        />
+      )}
     </div>
   );
 };

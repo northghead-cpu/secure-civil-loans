@@ -10,3 +10,10 @@ export function assistedLoanError(borrower: AssistedBorrower | undefined, produc
   if (calculateLoan({ principal: amount, interestRate: product.interest_rate, interestRatePeriod: product.interest_rate_period ?? "annual", interestCalculationMethod: product.interest_calculation_method ?? "reducing_balance", termMonths: term }).monthlyRepayment > borrower.net_salary / 3) return "The estimated repayment exceeds one-third of net salary.";
   return null;
 }
+
+export function assistedLoanDraftError(borrower: AssistedBorrower | undefined, amount: number, term: number): string | null {
+  if (!borrower || borrower.account_status !== "active" || !["COMPLETED", "VERIFIED"].includes(borrower.kyc_status ?? "")) return "Select a borrower with completed KYC clearance.";
+  if (!Number.isFinite(amount) || amount <= 0) return "Enter a valid requested amount.";
+  if (!Number.isInteger(term) || term < 1 || term > 120) return "Enter a repayment term between 1 and 120 months.";
+  return null;
+}
