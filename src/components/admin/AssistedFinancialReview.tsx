@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -35,7 +35,7 @@ type ManualReview = {
   reviewedAt: string;
 };
 type ReviewResponse = {
-  state: "reviewed" | "not_reviewed";
+  state: "reviewed" | "not_reviewed" | "stale";
   review?: ManualReview;
 };
 
@@ -60,6 +60,7 @@ export default function AssistedFinancialReview({
 }) {
   const [automatic, setAutomatic] = useState<AutomaticPreview | null>(null);
   const [review, setReview] = useState<ManualReview | null>(null);
+  const [reviewStale, setReviewStale] = useState(false);
   const [gross, setGross] = useState("");
   const [net, setNet] = useState("");
   const [payrollDeductions, setPayrollDeductions] = useState("");
@@ -85,6 +86,7 @@ export default function AssistedFinancialReview({
     const latestReview =
       manualData.state === "reviewed" ? manualData.review ?? null : null;
     setReview(latestReview);
+    setReviewStale(manualData.state === "stale");
 
     if (automaticData.current && automaticData.assessment) {
       onFinancialsChange({
@@ -124,7 +126,7 @@ export default function AssistedFinancialReview({
     };
   }, [refresh]);
 
-  const submit = async (event: React.FormEvent<HTMLFormElement>) => {
+  const submit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     if (busy) return;
     const grossValue = optionalNumber(gross);
@@ -235,6 +237,12 @@ export default function AssistedFinancialReview({
             ? "Automatic extraction is awaiting document-security evidence or a worker retry. No financial figures have been inferred."
             : "Automatic document analysis is not yet current. Staff can record figures after checking the borrower’s payslips and bank statement."}
         </div>
+      )}
+
+      {reviewStale && !review && (
+        <p className="rounded-lg border border-amber-500/30 bg-amber-500/5 p-3 text-sm text-amber-800" role="status">
+          The source documents changed after the previous review. Record a new assessment against the current valid documents.
+        </p>
       )}
 
       {review && (
