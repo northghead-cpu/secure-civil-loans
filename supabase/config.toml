@@ -1,7 +1,7 @@
 project_id = "zdpeaxkormwjrgllwalq"
 
 [functions.payslip-forensics-worker]
-# Validates the tightly scoped GitHub OIDC identity in code.
+# Validates the private VPS worker token in code; never expose this endpoint to browsers.
 verify_jwt = false
 
 [auth]
