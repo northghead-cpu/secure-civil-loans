@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { untypedDb } from "@/integrations/supabase/untyped";
 import { useRBAC } from "@/hooks/useRBAC";
-import { useNavigate } from "react-router-dom";
 import { readAllRows } from "@/lib/readAllRows";
 import {
   assistedLoanDraftError,
@@ -24,7 +23,6 @@ export default function AssistedLoanApplication({
   onSaved: (id: string, kind?: SavedApplicationKind) => void;
 }) {
   const { permissions } = useRBAC();
-  const navigate = useNavigate();
   const [borrowers, setBorrowers] = useState<AssistedBorrower[]>([]);
   const [products, setProducts] = useState<AssistedProduct[]>([]);
   const [loading, setLoading] = useState(true);
