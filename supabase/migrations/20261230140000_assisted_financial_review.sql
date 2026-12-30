@@ -248,8 +248,12 @@ BEGIN
       ON o.id = (source.value->>'storage_object_id')::uuid
      AND o.bucket_id = 'kyc-documents'
      AND o.name = d.storage_path
+    LEFT JOIN private.marketplace_storage_scans s
+      ON s.object_id = o.id
     WHERE d.id IS NULL OR d.validation_status <> 'VALID'
        OR o.id IS NULL OR o.version::text IS DISTINCT FROM source.value->>'object_version'
+       OR s.object_id IS NULL OR s.verdict <> 'clean'
+       OR s.object_version IS DISTINCT FROM o.version::text
   ) THEN
     RETURN jsonb_build_object('state','stale');
   END IF;
