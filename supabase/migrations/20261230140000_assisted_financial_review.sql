@@ -10,6 +10,7 @@ CREATE TABLE private.assisted_financial_reviews (
   reviewed_by uuid NOT NULL REFERENCES auth.users(id) ON DELETE RESTRICT,
   source_payslip_ids uuid[] NOT NULL,
   source_bank_statement_id uuid NOT NULL,
+  source_storage_versions jsonb NOT NULL CHECK (jsonb_typeof(source_storage_versions) = 'array' AND jsonb_array_length(source_storage_versions) = 4),
   gross_salary numeric(14,2) NOT NULL CHECK (gross_salary > 0),
   net_salary numeric(14,2) NOT NULL CHECK (net_salary > 0 AND net_salary <= gross_salary),
   payroll_deductions numeric(14,2) NOT NULL CHECK (payroll_deductions >= 0),
@@ -49,6 +50,7 @@ DECLARE
   v_document_count integer;
   v_clean_count integer;
   v_scan_status text;
+  v_source_versions jsonb;
   v_review_id uuid;
 BEGIN
   PERFORM private.require_interactive_session();
@@ -151,13 +153,25 @@ BEGIN
     ELSE 'partial'
   END;
 
+  SELECT jsonb_agg(jsonb_build_object(
+    'document_id', d.id,
+    'storage_object_id', o.id,
+    'object_version', o.version::text
+  ) ORDER BY d.document_type, d.pay_period, d.id)
+  INTO v_source_versions
+  FROM public.kyc_documents d
+  JOIN storage.objects o ON o.bucket_id = 'kyc-documents' AND o.name = d.storage_path
+  WHERE d.user_id = _user_id
+    AND d.id = ANY(v_payslip_ids || ARRAY[v_bank_statement_id]::uuid[])
+    AND d.validation_status = 'VALID';
+
   INSERT INTO private.assisted_financial_reviews (
-    user_id, reviewed_by, source_payslip_ids, source_bank_statement_id,
+    user_id, reviewed_by, source_payslip_ids, source_bank_statement_id, source_storage_versions,
     gross_salary, net_salary, payroll_deductions,
     external_monthly_repayments, estimated_monthly_expenses,
     source_scan_status, review_notes
   ) VALUES (
-    _user_id, auth.uid(), v_payslip_ids, v_bank_statement_id,
+    _user_id, auth.uid(), v_payslip_ids, v_bank_statement_id, v_source_versions,
     _gross_salary, _net_salary, _payroll_deductions,
     _external_monthly_repayments, _estimated_monthly_expenses,
     v_scan_status, nullif(btrim(_review_notes),'')
@@ -176,11 +190,6 @@ BEGIN
       'borrower_id', _user_id,
       'source_payslip_ids', v_payslip_ids,
       'source_bank_statement_id', v_bank_statement_id,
-      'gross_salary', _gross_salary,
-      'net_salary', _net_salary,
-      'payroll_deductions', _payroll_deductions,
-      'external_monthly_repayments', _external_monthly_repayments,
-      'estimated_monthly_expenses', _estimated_monthly_expenses,
       'source_scan_status', v_scan_status
     )
   );
@@ -229,6 +238,22 @@ BEGIN
     RETURN jsonb_build_object('state','not_reviewed');
   END IF;
 
+  IF EXISTS (
+    SELECT 1
+    FROM jsonb_array_elements(v_review.source_storage_versions) AS source(value)
+    LEFT JOIN public.kyc_documents d
+      ON d.id = (source.value->>'document_id')::uuid
+     AND d.user_id = _user_id
+    LEFT JOIN storage.objects o
+      ON o.id = (source.value->>'storage_object_id')::uuid
+     AND o.bucket_id = 'kyc-documents'
+     AND o.name = d.storage_path
+    WHERE d.id IS NULL OR d.validation_status <> 'VALID'
+       OR o.id IS NULL OR o.version::text IS DISTINCT FROM source.value->>'object_version'
+  ) THEN
+    RETURN jsonb_build_object('state','stale');
+  END IF;
+
   RETURN jsonb_build_object(
     'state','reviewed',
     'review', jsonb_build_object(
@@ -242,7 +267,8 @@ BEGIN
       'reviewNotes', v_review.review_notes,
       'reviewedAt', v_review.created_at,
       'sourcePayslipIds', v_review.source_payslip_ids,
-      'sourceBankStatementId', v_review.source_bank_statement_id
+      'sourceBankStatementId', v_review.source_bank_statement_id,
+      'sourceStorageVersions', v_review.source_storage_versions
     )
   );
 END;
