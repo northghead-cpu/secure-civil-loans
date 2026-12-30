@@ -46,6 +46,10 @@ interface Application {
   crb_status: string | null;
   crb_checked_at: string | null;
   admin_notes: string | null;
+  requested_amount: number | null;
+  selected_repayment_months: number | null;
+  selected_lender: string | null;
+  assisted_by: string | null;
   created_at: string;
 }
 const statusColors: Record<string, string> = {
@@ -161,6 +165,8 @@ const UsersApplications = () => {
     navigate(`/admin/credit-bureau?${params.toString()}`);
   };
   const canEdit = permissions.canEditLoanApplications;
+  const isUnassignedAssistedDraft = Boolean(selected?.assisted_by && !selected.selected_lender);
+  const compareDraft = (app: Application) => navigate(`/compare?staff_borrower=${encodeURIComponent(app.user_id)}&amount=${encodeURIComponent(String(app.requested_amount ?? ""))}&term=${encodeURIComponent(String(app.selected_repayment_months ?? ""))}`);
   if (selected)
     return (
       <div className="space-y-6 max-w-5xl">
@@ -178,9 +184,21 @@ const UsersApplications = () => {
             </p>
           </div>
           <Badge className={statusColors[selected.status] || ""}>
-            {selected.status}
+            {isUnassignedAssistedDraft ? "Pending comparison" : selected.status}
           </Badge>
         </div>
+        {isUnassignedAssistedDraft && (
+          <Card>
+            <CardContent className="p-4 space-y-3">
+              <p className="font-medium">Awaiting lender comparison</p>
+              <p className="text-sm text-muted-foreground">
+                This staff-assisted application has no lender selected. No lender-specific borrower consent or lender handoff has been recorded. Compare available products before progressing it.
+              </p>
+              <p className="text-sm">Requested: K{(selected.requested_amount ?? 0).toLocaleString()} · Term: {selected.selected_repayment_months ?? "—"} months</p>
+              <Button onClick={() => compareDraft(selected)}>Compare lenders for this borrower</Button>
+            </CardContent>
+          </Card>
+        )}
         <Tabs defaultValue="documents">
           <TabsList className="w-full flex flex-wrap h-auto gap-1">
             <TabsTrigger value="documents" className="flex-1 min-w-[100px]">
@@ -192,9 +210,11 @@ const UsersApplications = () => {
             <TabsTrigger value="crb" className="flex-1 min-w-[80px]">
               <ShieldCheck className="w-4 h-4 mr-1" /> CRB
             </TabsTrigger>
-            <TabsTrigger value="decision" className="flex-1 min-w-[80px]">
-              Decision
-            </TabsTrigger>
+            {!isUnassignedAssistedDraft && (
+              <TabsTrigger value="decision" className="flex-1 min-w-[80px]">
+                Decision
+              </TabsTrigger>
+            )}
           </TabsList>
           <TabsContent value="documents" className="mt-4">
             <Card>
@@ -353,6 +373,7 @@ const UsersApplications = () => {
               </CardContent>
             </Card>
           </TabsContent>
+          {!isUnassignedAssistedDraft && (
           <TabsContent value="decision" className="mt-4">
             <Card>
               <CardContent className="pt-6 space-y-6">
@@ -413,6 +434,7 @@ const UsersApplications = () => {
               </CardContent>
             </Card>
           </TabsContent>
+          )}
         </Tabs>
       </div>
     );
@@ -466,20 +488,27 @@ const UsersApplications = () => {
                     </TableCell>
                     <TableCell>
                       <Badge className={statusColors[app.status] || ""}>
-                        {app.status}
+                        {app.assisted_by && !app.selected_lender ? "Pending comparison" : app.status}
                       </Badge>
                     </TableCell>
                     <TableCell className="hidden sm:table-cell text-muted-foreground text-sm">
                       {new Date(app.created_at).toLocaleDateString()}
                     </TableCell>
                     <TableCell className="text-right">
-                      <Button
-                        size="sm"
-                        variant="ghost"
-                        onClick={() => openApplication(app)}
-                      >
-                        <Eye className="w-4 h-4 mr-1" /> Review
-                      </Button>
+                      <div className="flex justify-end gap-2">
+                        {app.assisted_by && !app.selected_lender && (
+                          <Button size="sm" variant="outline" onClick={() => compareDraft(app)}>
+                            Compare lenders
+                          </Button>
+                        )}
+                        <Button
+                          size="sm"
+                          variant="ghost"
+                          onClick={() => openApplication(app)}
+                        >
+                          <Eye className="w-4 h-4 mr-1" /> Review
+                        </Button>
+                      </div>
                     </TableCell>
                   </TableRow>
                 ))}
