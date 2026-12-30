@@ -7,7 +7,7 @@ vi.mock("@/lib/readAllRows", () => ({ readAllRows: mocks.read }));
 vi.mock("@/integrations/supabase/untyped", () => ({ untypedDb: { rpc: mocks.rpc } }));
 vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 beforeEach(() => {
-  vi.clearAllMocks(); mocks.edit = true; mocks.view = true;
+  vi.clearAllMocks(); mocks.read.mockReset(); mocks.rpc.mockReset(); mocks.edit = true; mocks.view = true;
   mocks.read.mockResolvedValueOnce([{ user_id: "borrower", full_name: "Synthetic Borrower", kyc_status: "VERIFIED", account_status: "active", net_salary: 3000 }]);
   mocks.read.mockResolvedValueOnce([{ id: "product", bank_name: "Synthetic Lender", active: true, interest_rate: 0, min_amount: 1000, max_amount: 20000, max_term_months: 24 }]);
   mocks.rpc.mockResolvedValue({ data: "handoff-id", error: null });
