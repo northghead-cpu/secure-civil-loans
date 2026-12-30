@@ -28,7 +28,7 @@ it("records phone consent only after explicit staff confirmation without imperso
   expect(screen.getByRole("button", { name: "Confirm and create lender application" })).toBeDisabled();
   fireEvent.click(screen.getByRole("checkbox"));
   fireEvent.click(screen.getByRole("button", { name: "Confirm and create lender application" }));
-  await waitFor(() => expect(saved).toHaveBeenCalledWith("handoff-id"));
+  await waitFor(() => expect(saved).toHaveBeenCalledWith("handoff-id", "handoff"));
   expect(mocks.rpc).toHaveBeenCalledWith("create_assisted_application_handoff", expect.objectContaining({ _user_id: "borrower", _lender_product_id: "product", _requested_amount: 12000, _term_months: 12, _consent_method: "phone", _confirmed: true }));
   expect(mocks.rpc.mock.calls[0][1]).not.toHaveProperty("_signature_name");
 });
