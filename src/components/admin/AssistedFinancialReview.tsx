@@ -233,9 +233,11 @@ export default function AssistedFinancialReview({
         </div>
       ) : (
         <div className="rounded-lg border border-amber-500/30 bg-amber-500/5 p-3 text-sm text-muted-foreground">
-          {automatic?.retryPending
-            ? "Automatic extraction is awaiting document-security evidence or a worker retry. No financial figures have been inferred."
-            : "Automatic document analysis is not yet current. Staff can record figures after checking the borrower’s payslips and bank statement."}
+          {automatic?.current && automatic.assessment?.documentReviewPending
+            ? "Automatic extraction is current but preliminary. It is not used for affordability calculations until document review is complete."
+            : automatic?.retryPending
+              ? "Automatic extraction is awaiting document-security evidence or a worker retry. No financial figures have been inferred."
+              : "Automatic document analysis is not yet current. Staff can record figures after checking the borrower’s payslips and bank statement."}
         </div>
       )}
 
