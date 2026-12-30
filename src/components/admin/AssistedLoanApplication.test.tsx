@@ -14,7 +14,7 @@ beforeEach(() => {
 });
 async function fill(method = "phone") {
   await screen.findByRole("option", { name: /Synthetic Borrower/ });
-  fireEvent.change(screen.getByLabelText("Borrower"), { target: { value: "borrower" } });
+  fireEvent.change(screen.getByLabelText("Verified borrower"), { target: { value: "borrower" } });
   fireEvent.change(screen.getByLabelText("Lender product"), { target: { value: "product" } });
   fireEvent.change(screen.getByLabelText("Requested amount (ZMW)"), { target: { value: "12000" } });
   fireEvent.change(screen.getByLabelText("Repayment term (months)"), { target: { value: "12" } });
@@ -45,7 +45,7 @@ it("clears confirmation when lender details change", async () => {
 });
 it("does not offer manual creation to staff without application-edit permission", () => {
   mocks.edit = false; render(<AssistedLoanApplication onSaved={vi.fn()} />);
-  expect(screen.queryByLabelText("Borrower")).not.toBeInTheDocument(); expect(mocks.read).not.toHaveBeenCalled();
+  expect(screen.queryByLabelText("Verified borrower")).not.toBeInTheDocument(); expect(mocks.read).not.toHaveBeenCalled();
 });
 it("keeps a stable request reference on a failed save and retries without duplicates", async () => {
   mocks.rpc.mockResolvedValueOnce({ error: { message: "Temporary failure" } });
@@ -65,6 +65,7 @@ it("saves a lender-free draft without recording lender consent", async () => {
   fireEvent.change(screen.getByLabelText("Verified borrower"), {
     target: { value: "borrower" },
   });
+  expect(screen.getByLabelText("Verified borrower")).toHaveValue("borrower");
   fireEvent.change(screen.getByLabelText("Requested amount (ZMW)"), {
     target: { value: "12000" },
   });
@@ -73,9 +74,9 @@ it("saves a lender-free draft without recording lender consent", async () => {
   });
 
   expect(screen.queryByLabelText("Consent record")).not.toBeInTheDocument();
-  fireEvent.click(
-    screen.getByRole("button", { name: "Save application without lender" }),
-  );
+  const saveDraft = screen.getByRole("button", { name: "Save application without lender" });
+  await waitFor(() => expect(saveDraft).toBeEnabled());
+  fireEvent.click(saveDraft);
 
   await waitFor(() => expect(saved).toHaveBeenCalledWith("handoff-id", "draft"));
   expect(mocks.rpc).toHaveBeenCalledWith(
