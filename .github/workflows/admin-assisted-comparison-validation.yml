@@ -1,0 +1,35 @@
+name: Admin-assisted comparison validation
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - ".github/workflows/admin-assisted-comparison-validation.yml"
+      - "src/components/admin/AssistedLoanApplication.tsx"
+      - "src/components/admin/AssistedLoanApplication.test.tsx"
+      - "src/pages/ComparePage.tsx"
+      - "src/pages/admin/LegacyApplications.tsx"
+      - "src/pages/admin/UsersApplications.tsx"
+      - "src/lib/assistedLoan.ts"
+      - "supabase/migrations/20261230120000_admin_assisted_application_drafts.sql"
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38
+        with:
+          node-version: "24"
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6
+        with:
+          bun-version: 1.3.14
+      - run: bun install --frozen-lockfile
+      - name: Assisted application regression tests
+        run: bun x vitest run src/components/admin/AssistedLoanApplication.test.tsx src/lib/assistedLoan.test.ts
+      - name: Typecheck
+        run: bun x tsc -b --noEmit
+      - name: Lint
+        run: bun run lint
+      - name: Production build
+        run: bun run build
