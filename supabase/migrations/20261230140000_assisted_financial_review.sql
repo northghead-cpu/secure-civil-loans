@@ -45,7 +45,7 @@ BEGIN
 
   RETURN NEW;
 END;
-$;
+$
 
 REVOKE ALL ON FUNCTION private.enqueue_financial_analysis_after_clean_scan() FROM PUBLIC, anon, authenticated, service_role;
 
