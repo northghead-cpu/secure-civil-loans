@@ -207,11 +207,9 @@ export default function AssistedFinancialReview({
         </Badge>
       </div>
 
-      {loading ? (
+      {loading && (
         <p className="text-sm text-muted-foreground">Loading financial analysis…</p>
-      ) : error && !review && !autoAssessment ? (
-        <p className="text-sm text-destructive" role="alert">{error}</p>
-      ) : null}
+      )}
 
       {autoAssessment ? (
         <div className="rounded-lg border border-border/60 bg-muted/20 p-4 space-y-3">
