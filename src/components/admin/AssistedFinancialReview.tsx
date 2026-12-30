@@ -88,7 +88,7 @@ export default function AssistedFinancialReview({
     setReview(latestReview);
     setReviewStale(manualData.state === "stale");
 
-    if (automaticData.current && automaticData.assessment) {
+    if (automaticData.current && automaticData.assessment && !automaticData.assessment.documentReviewPending) {
       onFinancialsChange({
         netSalary: automaticData.assessment.net ?? null,
         deductions: automaticData.assessment.externalDebtLowerBound ?? null,
@@ -191,7 +191,7 @@ export default function AssistedFinancialReview({
   };
 
   const autoAssessment =
-    automatic?.current && automatic.assessment
+    automatic?.current && automatic.assessment && !automatic.assessment.documentReviewPending
       ? automatic.assessment
       : null;
 
