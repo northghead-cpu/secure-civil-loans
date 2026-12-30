@@ -181,7 +181,9 @@ export default function AssistedFinancialReview({
             ? "A valid bank statement is required before saving."
             : message.includes("failed or stale malware scan")
               ? "A source document has a failed or stale malware scan and cannot be used."
-              : "The financial review could not be saved. Confirm the source documents and your admin MFA session.",
+              : message.includes("current clean malware scans")
+                ? "All three payslips and the bank statement must have current clean malware scans before staff review can be saved."
+                : "The financial review could not be saved. Confirm the source documents and your admin MFA session.",
       );
     } finally {
       setBusy(false);
