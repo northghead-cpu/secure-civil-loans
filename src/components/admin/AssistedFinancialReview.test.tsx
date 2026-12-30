@@ -40,7 +40,7 @@ describe("AssistedFinancialReview", () => {
       error: null,
     }));
     render(<AssistedFinancialReview userId="borrower" onFinancialsChange={onFinancialsChange} />);
-    await screen.findByText(/Preliminary/i);
+    await screen.findByText(/current but preliminary/i);
     await waitFor(() => expect(onFinancialsChange).toHaveBeenLastCalledWith({
       netSalary: null,
       deductions: null,
