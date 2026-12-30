@@ -84,12 +84,12 @@ const ComparePage = () => {
   const [comparisonBorrowerName, setComparisonBorrowerName] = useState<string | null>(null);
   const navigate = useNavigate();
   const { user, profile, loading, profileLoading, refreshProfile } = useAuth();
-  const { hasRole } = useRBAC();
+  const { hasRole, loading: rbacLoading } = useRBAC();
   const [accessCheckComplete, setAccessCheckComplete] = useState(false);
 
   useEffect(() => {
     let cancelled = false;
-    if (loading) return;
+    if (loading || rbacLoading) return;
     if (!user) {
       navigate("/login?next=%2Fcompare", { replace: true });
       return;
@@ -121,6 +121,7 @@ const ComparePage = () => {
             setAccessCheckComplete(true);
             return;
           }
+          setProductsError(null);
           setComparisonBorrowerName(borrowerProfile.full_name || "Verified borrower");
           setAccessCheckComplete(true);
           return;
@@ -155,7 +156,7 @@ const ComparePage = () => {
     return () => {
       cancelled = true;
     };
-  }, [user, loading, refreshProfile, hasRole, navigate, staffMode, staffBorrowerId]);
+  }, [user, loading, rbacLoading, refreshProfile, hasRole, navigate, staffMode, staffBorrowerId]);
 
   useEffect(() => {
     if (!user) return;
