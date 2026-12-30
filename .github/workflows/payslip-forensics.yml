@@ -39,3 +39,5 @@ jobs:
           node --check ops/payslip-forensics/dispatch-server.mjs
       - name: Validate Python worker syntax
         run: python3 -m py_compile ops/payslip-forensics/worker.py ops/payslip-forensics/analyze_to_json.py
+      - name: Type-check the Supabase forensic gateway
+        run: npx --yes --package=deno@2.9.6 deno check --node-modules-dir=auto --config=supabase/tests/edge/deno.json supabase/functions/payslip-forensics-worker/index.ts
