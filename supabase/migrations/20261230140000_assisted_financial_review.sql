@@ -182,7 +182,7 @@ BEGIN
     user_id, role, action_performed, record_id, table_name, new_value
   ) VALUES (
     auth.uid(),
-    'admin',
+    CASE WHEN private.has_role('super_admin') THEN 'super_admin' ELSE 'admin' END,
     'assisted_financial_review_recorded',
     v_review_id::text,
     'private.assisted_financial_reviews',
@@ -236,6 +236,30 @@ BEGIN
 
   IF NOT FOUND THEN
     RETURN jsonb_build_object('state','not_reviewed');
+  END IF;
+
+  IF v_review.source_payslip_ids IS DISTINCT FROM (
+    SELECT array_agg(id ORDER BY pay_period DESC)
+    FROM (
+      SELECT id, pay_period
+      FROM public.kyc_documents
+      WHERE user_id = _user_id
+        AND document_type = 'PAYSLIP'
+        AND validation_status = 'VALID'
+        AND pay_period IS NOT NULL
+      ORDER BY pay_period DESC, updated_at DESC, id
+      LIMIT 3
+    ) latest_payslips
+  ) OR v_review.source_bank_statement_id IS DISTINCT FROM (
+    SELECT id
+    FROM public.kyc_documents
+    WHERE user_id = _user_id
+      AND document_type = 'BANK_STATEMENT'
+      AND validation_status = 'VALID'
+    ORDER BY updated_at DESC, id
+    LIMIT 1
+  ) THEN
+    RETURN jsonb_build_object('state','stale');
   END IF;
 
   IF EXISTS (
