@@ -57,3 +57,37 @@ it("keeps a stable request reference on a failed save and retries without duplic
   await waitFor(() => expect(saved).toHaveBeenCalled());
   expect(mocks.rpc.mock.calls[0][1]._request_id).toBe(mocks.rpc.mock.calls[1][1]._request_id);
 });
+
+it("saves a lender-free draft without recording lender consent", async () => {
+  const saved = vi.fn();
+  render(<AssistedLoanApplication onSaved={saved} />);
+  await screen.findByRole("option", { name: /Synthetic Borrower/ });
+  fireEvent.change(screen.getByLabelText("Verified borrower"), {
+    target: { value: "borrower" },
+  });
+  fireEvent.change(screen.getByLabelText("Requested amount (ZMW)"), {
+    target: { value: "12000" },
+  });
+  fireEvent.change(screen.getByLabelText("Repayment term (months)"), {
+    target: { value: "12" },
+  });
+
+  expect(screen.queryByLabelText("Consent record")).not.toBeInTheDocument();
+  fireEvent.click(
+    screen.getByRole("button", { name: "Save application without lender" }),
+  );
+
+  await waitFor(() => expect(saved).toHaveBeenCalledWith("handoff-id", "draft"));
+  expect(mocks.rpc).toHaveBeenCalledWith(
+    "create_assisted_application_draft",
+    expect.objectContaining({
+      _user_id: "borrower",
+      _requested_amount: 12000,
+      _term_months: 12,
+    }),
+  );
+  expect(mocks.rpc).not.toHaveBeenCalledWith(
+    "create_assisted_application_handoff",
+    expect.anything(),
+  );
+});
