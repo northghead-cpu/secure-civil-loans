@@ -4,6 +4,58 @@
 
 BEGIN;
 
+-- A current clean scan is the point at which the financial worker may read
+-- the exact document version. Requeue analysis when each relevant object clears.
+CREATE OR REPLACE FUNCTION private.enqueue_financial_analysis_after_clean_scan()
+RETURNS trigger
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = ''
+AS $
+DECLARE
+  v_user_id uuid;
+BEGIN
+  IF NEW.verdict IS DISTINCT FROM 'clean' THEN
+    RETURN NEW;
+  END IF;
+
+  SELECT d.user_id INTO v_user_id
+  FROM storage.objects o
+  JOIN public.kyc_documents d ON d.storage_path = o.name
+  WHERE o.id = NEW.object_id
+    AND o.version::text = NEW.object_version
+    AND o.bucket_id = 'kyc-documents'
+    AND d.document_type IN ('PAYSLIP','BANK_STATEMENT')
+    AND d.validation_status IN ('VALID','PENDING')
+  LIMIT 1;
+
+  IF v_user_id IS NULL THEN
+    RETURN NEW;
+  END IF;
+
+  INSERT INTO private.financial_analysis_jobs(user_id)
+  VALUES (v_user_id)
+  ON CONFLICT (user_id) DO UPDATE
+  SET generation = private.financial_analysis_jobs.generation + 1,
+      state = 'pending',
+      requested_at = clock_timestamp(),
+      next_attempt_at = clock_timestamp(),
+      last_error = NULL,
+      lease_token = NULL;
+
+  RETURN NEW;
+END;
+$;
+
+REVOKE ALL ON FUNCTION private.enqueue_financial_analysis_after_clean_scan() FROM PUBLIC, anon, authenticated, service_role;
+
+DROP TRIGGER IF EXISTS financial_analysis_clean_scan_ready ON private.marketplace_storage_scans;
+CREATE TRIGGER financial_analysis_clean_scan_ready
+AFTER INSERT OR UPDATE OF verdict, object_version
+ON private.marketplace_storage_scans
+FOR EACH ROW
+EXECUTE FUNCTION private.enqueue_financial_analysis_after_clean_scan();
+
 CREATE TABLE private.assisted_financial_reviews (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   user_id uuid NOT NULL REFERENCES auth.users(id) ON DELETE RESTRICT,
