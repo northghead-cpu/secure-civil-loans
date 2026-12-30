@@ -25,7 +25,7 @@ describe("AssistedFinancialReview", () => {
     }));
     render(<AssistedFinancialReview userId="borrower" onFinancialsChange={vi.fn()} />);
     expect(await screen.findByText(/awaiting document-security evidence/i)).toBeInTheDocument();
-    expect(screen.getByText(/Leave unverified bank figures blank/i)).toBeInTheDocument();
+    expect(screen.getByText(/Blank bank figures remain unknown/i)).toBeInTheDocument();
   });
 
   it("saves reconciled staff figures and feeds net pay plus external repayments to the calculator", async () => {
