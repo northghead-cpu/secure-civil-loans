@@ -279,7 +279,7 @@ export default function AssistedFinancialReview({
         <div>
           <h3 className="font-medium text-sm">Record staff-reviewed figures</h3>
           <p className="text-xs text-muted-foreground">
-            Enter the totals exactly as shown on the three valid payslips. Use the bank statement to identify external monthly loan repayments. Blank bank figures remain unknown, not zero.
+            Enter the totals exactly as shown on the three valid payslips. Use the bank statement to identify external monthly loan repayments. All four source documents must have current clean malware scans. Blank bank figures remain unknown, not zero.
           </p>
         </div>
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
@@ -313,7 +313,7 @@ export default function AssistedFinancialReview({
             {busy ? "Saving review…" : "Save financial review"}
           </Button>
           <p className="text-xs text-muted-foreground">
-            Requires three valid payslips, one valid bank statement and an MFA-protected admin session.
+            Requires three valid payslips, one valid bank statement, current clean malware scans and an MFA-protected admin session.
           </p>
         </div>
       </form>
