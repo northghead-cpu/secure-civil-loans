@@ -33,4 +33,25 @@ describe("loan calculation service", () => {
     expect(() => calculateMonthlyPayment(100000, -1, 12)).toThrow();
     expect(() => calculateMonthlyPayment(100000, 12, 0)).toThrow();
   });
+  it("does not calculate remaining income when existing repayments are unknown", () => {
+    const result = calculateLoan({ principal: 5000, interestRate: 5, interestRatePeriod: "annual", interestCalculationMethod: "reducing_balance", termMonths: 6, takeHomePay: 3500, existingDeductions: null });
+    expect(result.monthlyRepayment).toBeGreaterThan(0);
+    expect(result.remainingIncome).toBeNull();
+    expect(result.repaymentToIncomePercent).toBeNull();
+  });
+  it("calculates remaining income from net pay less known external repayments", () => {
+    const result = calculateLoan({ principal: 5000, interestRate: 5, interestRatePeriod: "annual", interestCalculationMethod: "reducing_balance", termMonths: 6, takeHomePay: 3500, existingDeductions: 500 });
+    expect(result.remainingIncome).toBeCloseTo(3000 - result.monthlyRepayment, 2);
+    expect(result.repaymentToIncomePercent).toBeCloseTo((result.monthlyRepayment / 3000) * 100, 2);
+  });
+  it("accepts explicitly verified zero external repayments", () => {
+    const result = calculateLoan({ principal: 5000, interestRate: 5, interestRatePeriod: "annual", interestCalculationMethod: "reducing_balance", termMonths: 6, takeHomePay: 3500, existingDeductions: 0 });
+    expect(result.remainingIncome).toBeCloseTo(3500 - result.monthlyRepayment, 2);
+  });
+  it("does not infer available income when take-home pay is missing", () => {
+    const result = calculateLoan({ principal: 5000, interestRate: 5, interestRatePeriod: "annual", interestCalculationMethod: "reducing_balance", termMonths: 6, takeHomePay: null, existingDeductions: 0 });
+    expect(result.remainingIncome).toBeNull();
+    expect(result.repaymentToIncomePercent).toBeNull();
+  });
+
 });
