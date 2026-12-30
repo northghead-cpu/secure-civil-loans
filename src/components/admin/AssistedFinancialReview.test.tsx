@@ -94,7 +94,7 @@ describe("AssistedFinancialReview", () => {
     fireEvent.change(screen.getByLabelText("Net take-home pay (K)"), { target: { value: "7000" } });
     fireEvent.change(screen.getByLabelText("Total payslip deductions (K)"), { target: { value: "2000" } });
     fireEvent.click(screen.getByRole("button", { name: "Save financial review" }));
-    expect(await screen.findByText(/must equal net salary/i)).toBeInTheDocument();
+    expect(await screen.findByRole("alert")).toHaveTextContent(/must equal net salary/i);
     expect(rpc).not.toHaveBeenCalledWith("save_assisted_financial_review", expect.anything());
   });
 });
