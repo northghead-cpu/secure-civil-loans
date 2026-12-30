@@ -4,7 +4,7 @@ import { Button } from "@/components/ui/button";
 type Finding = { code: string; detail: string };
 type Result = { status: string; checked_at?: string; result?: { findings?: Finding[]; textless_pages?: number[] } };
 const labels: Record<string,string> = {
- pending: "Queued. The forensic worker will process this when GitHub Actions is available.",
+ pending: "Queued for forensic review. The background worker will process this when its next run starts.",
  processing: "The forensic worker is processing this document.",
  review_required: "Manual review required. Potential document-integrity indicators were found.",
  no_indicators_detected: "No structural manipulation indicators detected. This does not prove authenticity.",
