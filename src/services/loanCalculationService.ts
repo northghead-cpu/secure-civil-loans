@@ -46,8 +46,16 @@ export const calculateLoan = (input: LoanCalculationInput): LoanCalculationResul
     ? input.principal * monthlyRate * input.termMonths
     : Math.max(0, totalRepayment - input.principal);
   const takeHomePay = input.takeHomePay ?? null;
-  const existingDeductions = input.existingDeductions ?? 0;
-  const availableIncome = takeHomePay == null ? null : Math.max(0, takeHomePay - existingDeductions);
+  const existingDeductions = input.existingDeductions ?? null;
+  const availableIncome =
+    takeHomePay == null ||
+    existingDeductions == null ||
+    !Number.isFinite(takeHomePay) ||
+    !Number.isFinite(existingDeductions) ||
+    takeHomePay < 0 ||
+    existingDeductions < 0
+      ? null
+      : Math.max(0, takeHomePay - existingDeductions);
   return {
     monthlyRepayment,
     totalRepayment,

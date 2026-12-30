@@ -8,6 +8,7 @@ import LenderHandoffModal, {
   type HandoffOffer,
 } from "@/components/LenderHandoffModal";
 import OfferCalculator from "@/components/OfferCalculator";
+import AssistedFinancialReview from "@/components/admin/AssistedFinancialReview";
 import { calculateLoan } from "@/services/loanCalculationService";
 import { LampContainer } from "@/components/ui/lamp";
 import { Button } from "@/components/ui/button";
@@ -205,11 +206,10 @@ const ComparePage = () => {
   }, [user]);
 
   useEffect(() => {
-    const incomeUserId = staffMode ? staffBorrowerId : user?.id;
+    if (staffMode) return;
+    const incomeUserId = user?.id;
     const eligible =
-      staffMode
-        ? Boolean(comparisonBorrowerName)
-        : profile?.kyc_status === "VERIFIED" || profile?.kyc_status === "COMPLETED";
+      profile?.kyc_status === "VERIFIED" || profile?.kyc_status === "COMPLETED";
     if (!user || !incomeUserId || !accessCheckComplete || !eligible) return;
     let cancelled = false;
     const loadVerifiedIncome = async () => {
@@ -229,7 +229,7 @@ const ComparePage = () => {
     return () => {
       cancelled = true;
     };
-  }, [user, profile?.kyc_status, staffMode, staffBorrowerId, comparisonBorrowerName, accessCheckComplete]);
+  }, [user, profile?.kyc_status, staffMode, accessCheckComplete]);
 
   const matchesFilters = (p: BankProduct) => {
     const min = p.min_amount ?? 0;
@@ -476,6 +476,12 @@ const ComparePage = () => {
           </div>
         </motion.div>
         <div className="container mx-auto px-4 lg:px-8 mt-6">
+          {staffMode && staffBorrowerId && (
+            <AssistedFinancialReview
+              userId={staffBorrowerId}
+              onFinancialsChange={setIncome}
+            />
+          )}
           <Tabs
             defaultValue="loans"
             onValueChange={() => {
