@@ -1,6 +1,6 @@
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2.50.0';
 import { RequestError, readBoundedBytes } from '../_shared/request-security.ts';
-import { validResult } from './policy.mjs';
+import { validWorkerToken, validResult } from './policy.mjs';
 
 const url=Deno.env.get('SUPABASE_URL')!;
 if(url!=='https://zdpeaxkormwjrgllwalq.supabase.co')throw Error('MARKETPLACE_ONLY');
@@ -11,19 +11,12 @@ const headers={'Content-Type':'application/json','Cache-Control':'no-store, priv
 const reply=(status:number,body:unknown)=>new Response(JSON.stringify(body),{status,headers});
 const UUID=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-function constantTimeEqual(candidate:string,expected:string):boolean {
- if(!candidate||!expected||candidate.length!==expected.length)return false;
- let mismatch=0;
- for(let i=0;i<expected.length;i++)mismatch|=candidate.charCodeAt(i)^expected.charCodeAt(i);
- return mismatch===0;
-}
-
 Deno.serve(async(req)=>{
  if(req.headers.has('origin'))return reply(403,{error:'SERVER_ONLY'});
  if(req.method!=='POST')return reply(405,{error:'POST_REQUIRED'});
  if(!TOKEN.test(workerToken))return reply(503,{error:'WORKER_NOT_CONFIGURED'});
  const token=req.headers.get('authorization')?.match(/^Bearer (\S+)$/)?.[1]??'';
- if(!constantTimeEqual(token,workerToken))return reply(401,{error:'INVALID_WORKER_IDENTITY'});
+ if(!validWorkerToken(token,workerToken))return reply(401,{error:'INVALID_WORKER_IDENTITY'});
  try{
   if(req.headers.get('content-type')?.split(';')[0]!=='application/json')return reply(415,{error:'JSON_REQUIRED'});
   const body=JSON.parse(new TextDecoder().decode(await readBoundedBytes(req,32768,5000)));
