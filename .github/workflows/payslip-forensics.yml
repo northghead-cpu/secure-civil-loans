@@ -1,8 +1,15 @@
 name: Private payslip forensics
 on:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/payslip-forensics.yml'
+      - 'ops/payslip-forensics/**'
+      - 'supabase/functions/payslip-forensics-worker/**'
+      - 'supabase/migrations/*payslip*'
   workflow_dispatch:
   schedule:
-    - cron: '7,22,37,52 * * * *'
+    - cron: '*/15 * * * *'
 permissions:
   contents: read
   id-token: write
