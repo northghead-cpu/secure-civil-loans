@@ -15,7 +15,7 @@ beforeEach(() => {
 async function fill(method = "phone") {
   await screen.findByRole("option", { name: /Synthetic Borrower/ });
   fireEvent.change(screen.getByLabelText("Verified borrower"), { target: { value: "borrower" } });
-  fireEvent.change(screen.getByLabelText("Lender product"), { target: { value: "product" } });
+  fireEvent.change(screen.getByLabelText("Lender product (optional)"), { target: { value: "product" } });
   fireEvent.change(screen.getByLabelText("Requested amount (ZMW)"), { target: { value: "12000" } });
   fireEvent.change(screen.getByLabelText("Repayment term (months)"), { target: { value: "12" } });
   fireEvent.change(screen.getByLabelText("Consent method"), { target: { value: method } });
