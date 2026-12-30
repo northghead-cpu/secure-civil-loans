@@ -151,4 +151,34 @@ REVOKE ALL ON FUNCTION public.create_assisted_application_draft(uuid, numeric, i
 GRANT EXECUTE ON FUNCTION public.create_assisted_application_draft(uuid, numeric, integer, uuid)
   TO authenticated;
 
+-- A lender-free staff draft must not be promoted to a lender decision or assigned
+-- a lender by directly editing loan_applications. A separate consented handoff
+-- must be created through the existing authorization workflow.
+CREATE OR REPLACE FUNCTION private.protect_assisted_application_draft()
+RETURNS trigger
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = ''
+AS $
+BEGIN
+  IF OLD.assisted_by IS NOT NULL AND OLD.selected_lender IS NULL THEN
+    IF NEW.selected_lender IS NOT NULL THEN
+      RAISE EXCEPTION 'A lender-free assisted draft cannot be assigned directly; create a lender-specific application after borrower consent';
+    END IF;
+    IF NEW.status IS DISTINCT FROM OLD.status THEN
+      RAISE EXCEPTION 'A lender-free assisted draft must remain pending comparison';
+    END IF;
+  END IF;
+  RETURN NEW;
+END;
+$;
+
+REVOKE ALL ON FUNCTION private.protect_assisted_application_draft() FROM PUBLIC, anon, authenticated;
+
+DROP TRIGGER IF EXISTS protect_assisted_application_draft ON public.loan_applications;
+CREATE TRIGGER protect_assisted_application_draft
+  BEFORE UPDATE ON public.loan_applications
+  FOR EACH ROW
+  EXECUTE FUNCTION private.protect_assisted_application_draft();
+
 COMMIT;
