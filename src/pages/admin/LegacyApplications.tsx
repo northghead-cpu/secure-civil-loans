@@ -46,10 +46,10 @@ interface Application {
   crb_status: string | null;
   crb_checked_at: string | null;
   admin_notes: string | null;
-  requested_amount: number | null;
-  selected_repayment_months: number | null;
-  selected_lender: string | null;
-  assisted_by: string | null;
+  requested_amount?: number | null;
+  selected_repayment_months?: number | null;
+  selected_lender?: string | null;
+  assisted_by?: string | null;
   created_at: string;
 }
 const statusColors: Record<string, string> = {
