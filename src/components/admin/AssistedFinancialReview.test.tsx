@@ -46,7 +46,7 @@ describe("AssistedFinancialReview", () => {
                 payrollDeductions: 3000,
                 externalMonthlyRepayments: 500,
                 estimatedMonthlyExpenses: null,
-                sourceScanStatus: "not_scanned",
+                sourceScanStatus: "clean",
                 reviewNotes: null,
                 reviewedAt: "2026-12-30T10:00:00Z",
               }}
@@ -79,7 +79,7 @@ describe("AssistedFinancialReview", () => {
       deductions: 500,
     }));
     expect(await screen.findByText(/Manually verified/i)).toBeInTheDocument();
-    expect(screen.getByText(/Source scan not recorded/i)).toBeInTheDocument();
+    expect(screen.getByText(/Source scan clean/i)).toBeInTheDocument();
   });
 
   it("does not submit when payslip totals do not reconcile", async () => {
