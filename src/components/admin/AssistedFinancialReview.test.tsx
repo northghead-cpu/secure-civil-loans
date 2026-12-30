@@ -28,6 +28,25 @@ describe("AssistedFinancialReview", () => {
     expect(screen.getByText(/Blank bank figures remain unknown/i)).toBeInTheDocument();
   });
 
+  it("does not feed preliminary document figures into affordability calculations", async () => {
+    const onFinancialsChange = vi.fn();
+    rpc.mockImplementation((name: string) => Promise.resolve({
+      data: name === "get_financial_analysis_preview"
+        ? { state: "done", current: true, assessment: {
+            gross: 8000, net: 6000, payrollDebt: 1000,
+            externalDebtLowerBound: 500, documentReviewPending: true,
+          }}
+        : { state: "not_reviewed" },
+      error: null,
+    }));
+    render(<AssistedFinancialReview userId="borrower" onFinancialsChange={onFinancialsChange} />);
+    await screen.findByText(/Preliminary/i);
+    await waitFor(() => expect(onFinancialsChange).toHaveBeenLastCalledWith({
+      netSalary: null,
+      deductions: null,
+    }));
+  });
+
   it("saves reconciled staff figures and feeds net pay plus external repayments to the calculator", async () => {
     const onFinancialsChange = vi.fn();
     let saved = false;
