@@ -11,7 +11,7 @@ RETURNS trigger
 LANGUAGE plpgsql
 SECURITY DEFINER
 SET search_path = ''
-AS $
+AS $$
 DECLARE
   v_user_id uuid;
 BEGIN
@@ -45,7 +45,7 @@ BEGIN
 
   RETURN NEW;
 END;
-$
+$$;
 
 REVOKE ALL ON FUNCTION private.enqueue_financial_analysis_after_clean_scan() FROM PUBLIC, anon, authenticated, service_role;
 
