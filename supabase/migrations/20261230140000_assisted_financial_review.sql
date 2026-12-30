@@ -147,11 +147,11 @@ BEGIN
     RAISE EXCEPTION 'A source document has a failed or stale malware scan and cannot be used' USING ERRCODE = '55000';
   END IF;
 
-  v_scan_status := CASE
-    WHEN v_clean_count = 4 THEN 'clean'
-    WHEN v_clean_count = 0 THEN 'not_scanned'
-    ELSE 'partial'
-  END;
+  IF v_clean_count <> 4 THEN
+    RAISE EXCEPTION 'All source documents require current clean malware scans before financial review' USING ERRCODE = '55000';
+  END IF;
+
+  v_scan_status := 'clean';
 
   SELECT jsonb_agg(jsonb_build_object(
     'document_id', d.id,
