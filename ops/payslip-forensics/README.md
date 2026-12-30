@@ -15,9 +15,11 @@ Each claim has a random lease and binds to the exact storage object version.
 The gateway checks that version before and after reading and before recording.
 Retries are bounded; failures remain errors, never clear results.
 
-The workflow handles at most ten documents per run and runs roughly every fifteen
-minutes (GitHub may delay schedules). Temporary evidence is removed after each
-job. No evidence artifacts, public links or findings are printed to workflow logs.
+The workflow handles at most ten documents per run. It runs every fifteen minutes,
+on manual dispatch, and after scanner-related code or migration changes reach main.
+Only trusted main-branch GitHub-hosted runs may obtain the OIDC identity. Temporary
+evidence is removed after each job; no evidence artifacts, public links or findings
+are printed to workflow logs.
 Public-repository GitHub standard runners are the intended free execution path.
 Account-wide provider limits still apply; no paid plan is required by this code.
 
