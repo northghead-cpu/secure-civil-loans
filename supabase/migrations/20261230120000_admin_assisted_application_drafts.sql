@@ -159,19 +159,22 @@ RETURNS trigger
 LANGUAGE plpgsql
 SECURITY DEFINER
 SET search_path = ''
-AS $
+AS $$
 BEGIN
   IF OLD.assisted_by IS NOT NULL AND OLD.selected_lender IS NULL THEN
-    IF NEW.selected_lender IS NOT NULL THEN
+    IF NEW.selected_lender IS NOT NULL OR NEW.selected_interest_rate IS NOT NULL THEN
       RAISE EXCEPTION 'A lender-free assisted draft cannot be assigned directly; create a lender-specific application after borrower consent';
     END IF;
-    IF NEW.status IS DISTINCT FROM OLD.status THEN
+    IF NEW.consent_accepted IS DISTINCT FROM false OR NEW.signature_name IS NOT NULL THEN
+      RAISE EXCEPTION 'A lender-free assisted draft cannot record lender-specific consent';
+    END IF;
+    IF NEW.status IS DISTINCT FROM 'pending' THEN
       RAISE EXCEPTION 'A lender-free assisted draft must remain pending comparison';
     END IF;
   END IF;
   RETURN NEW;
 END;
-$;
+$$;
 
 REVOKE ALL ON FUNCTION private.protect_assisted_application_draft() FROM PUBLIC, anon, authenticated;
 
