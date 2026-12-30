@@ -25,23 +25,23 @@ async function fill(method = "phone") {
 it("records phone consent only after explicit staff confirmation without impersonating a signature", async () => {
   const saved = vi.fn(); render(<AssistedLoanApplication onSaved={saved} />); await fill();
   expect(mocks.rpc).not.toHaveBeenCalled();
-  expect(screen.getByRole("button", { name: "Confirm and create application" })).toBeDisabled();
+  expect(screen.getByRole("button", { name: "Confirm and create lender application" })).toBeDisabled();
   fireEvent.click(screen.getByRole("checkbox"));
-  fireEvent.click(screen.getByRole("button", { name: "Confirm and create application" }));
+  fireEvent.click(screen.getByRole("button", { name: "Confirm and create lender application" }));
   await waitFor(() => expect(saved).toHaveBeenCalledWith("handoff-id"));
   expect(mocks.rpc).toHaveBeenCalledWith("create_assisted_application_handoff", expect.objectContaining({ _user_id: "borrower", _lender_product_id: "product", _requested_amount: 12000, _term_months: 12, _consent_method: "phone", _confirmed: true }));
   expect(mocks.rpc.mock.calls[0][1]).not.toHaveProperty("_signature_name");
 });
 it("supports verbal consent", async () => {
   render(<AssistedLoanApplication onSaved={vi.fn()} />); await fill("verbal");
-  fireEvent.click(screen.getByRole("checkbox")); fireEvent.click(screen.getByRole("button", { name: "Confirm and create application" }));
+  fireEvent.click(screen.getByRole("checkbox")); fireEvent.click(screen.getByRole("button", { name: "Confirm and create lender application" }));
   await waitFor(() => expect(mocks.rpc).toHaveBeenCalledWith("create_assisted_application_handoff", expect.objectContaining({ _consent_method: "verbal" })));
 });
 it("clears confirmation when lender details change", async () => {
   render(<AssistedLoanApplication onSaved={vi.fn()} />); await fill(); fireEvent.click(screen.getByRole("checkbox"));
   fireEvent.change(screen.getByLabelText("Requested amount (ZMW)"), { target: { value: "11000" } });
   expect(screen.getByRole("checkbox")).not.toBeChecked();
-  expect(screen.getByRole("button", { name: "Confirm and create application" })).toBeDisabled();
+  expect(screen.getByRole("button", { name: "Confirm and create lender application" })).toBeDisabled();
 });
 it("does not offer manual creation to staff without application-edit permission", () => {
   mocks.edit = false; render(<AssistedLoanApplication onSaved={vi.fn()} />);
@@ -50,10 +50,10 @@ it("does not offer manual creation to staff without application-edit permission"
 it("keeps a stable request reference on a failed save and retries without duplicates", async () => {
   mocks.rpc.mockResolvedValueOnce({ error: { message: "Temporary failure" } });
   const saved = vi.fn(); render(<AssistedLoanApplication onSaved={saved} />); await fill(); fireEvent.click(screen.getByRole("checkbox"));
-  fireEvent.click(screen.getByRole("button", { name: "Confirm and create application" }));
-  await waitFor(() => expect(screen.getByRole("button", { name: "Confirm and create application" })).toBeEnabled());
+  fireEvent.click(screen.getByRole("button", { name: "Confirm and create lender application" }));
+  await waitFor(() => expect(screen.getByRole("button", { name: "Confirm and create lender application" })).toBeEnabled());
   expect(saved).not.toHaveBeenCalled();
-  fireEvent.click(screen.getByRole("button", { name: "Confirm and create application" }));
+  fireEvent.click(screen.getByRole("button", { name: "Confirm and create lender application" }));
   await waitFor(() => expect(saved).toHaveBeenCalled());
   expect(mocks.rpc.mock.calls[0][1]._request_id).toBe(mocks.rpc.mock.calls[1][1]._request_id);
 });
