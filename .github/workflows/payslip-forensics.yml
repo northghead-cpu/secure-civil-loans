@@ -32,6 +32,7 @@ jobs:
         run: |
           node --test supabase/functions/payslip-forensics-worker/policy.test.mjs
           node --test ops/payslip-forensics/dispatch-server.test.mjs
+          node --test cloudflare/payslip-forensics-dispatcher/worker.test.mjs
       - name: Validate JavaScript syntax
         run: |
           node --check cloudflare/payslip-forensics-dispatcher/worker.js
