@@ -58,7 +58,7 @@ export function createDispatcherServer({
     const nonce = req.headers["x-riverbanc-nonce"];
     const supplied = req.headers["x-riverbanc-signature"];
     if (
-      typeof timestamp !== "string" || !/^\\d{10}$/.test(timestamp) ||
+      typeof timestamp !== "string" || !/^\d{10}$/.test(timestamp) ||
       Math.abs(Math.floor(now() / 1000) - Number(timestamp)) > 300 ||
       typeof nonce !== "string" || !UUID.test(nonce) ||
       typeof supplied !== "string" || !/^[0-9a-f]{64}$/.test(supplied)
