@@ -3,7 +3,7 @@ export function allowedClaims(p) {
  return p.repository_id==='1197102403' && p.repository_owner_id==='271791151' &&
  p.repository==='northghead-cpu/secure-civil-loans' && p.ref==='refs/heads/main' &&
  p.workflow_ref==='northghead-cpu/secure-civil-loans/.github/workflows/payslip-forensics.yml@refs/heads/main' &&
- p.runner_environment==='github-hosted' && ['schedule','workflow_dispatch'].includes(p.event_name);
+ p.runner_environment==='github-hosted' && ['push','schedule','workflow_dispatch'].includes(p.event_name);
 }
 export function validResult(r) {
  return !!r && ['review_required','no_indicators_detected','error'].includes(r.status) &&
