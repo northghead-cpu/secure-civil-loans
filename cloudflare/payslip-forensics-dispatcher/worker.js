@@ -24,7 +24,7 @@ export async function dispatch(env, fetcher = fetch, now = Date.now, makeNonce =
 
   if (
     url.protocol !== "https:" ||
-    !url.hostname.endsWith(".riverbanc.co.zm") ||
+    url.hostname !== "scanner.riverbanc.co.zm" ||
     url.pathname !== "/run" ||
     url.username || url.password || url.search || url.hash
   ) {
