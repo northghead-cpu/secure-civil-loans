@@ -159,7 +159,7 @@ RETURNS trigger
 LANGUAGE plpgsql
 SECURITY DEFINER
 SET search_path = ''
-AS $
+AS $$
 BEGIN
   IF OLD.assisted_by IS NOT NULL AND OLD.selected_lender IS NULL THEN
     IF NEW.selected_lender IS NOT NULL THEN
@@ -171,7 +171,7 @@ BEGIN
   END IF;
   RETURN NEW;
 END;
-$;
+$$;
 
 REVOKE ALL ON FUNCTION private.protect_assisted_application_draft() FROM PUBLIC, anon, authenticated;
 
