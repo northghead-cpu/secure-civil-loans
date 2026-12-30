@@ -96,7 +96,8 @@ export default function AssistedLoanApplication({
     setConfirmed(false);
     requestId.current = crypto.randomUUID();
   };
-  const canCompare = !validation && Boolean(borrowerId) && parsedAmount > 0 && parsedTerm > 0;
+  const compareValidation = assistedLoanDraftError(borrower, parsedAmount, parsedTerm);
+  const canCompare = !compareValidation;
   const comparisonUrl = `/compare?staff_borrower=${encodeURIComponent(
     borrowerId,
   )}&amount=${encodeURIComponent(amount)}&term=${encodeURIComponent(term)}`;
