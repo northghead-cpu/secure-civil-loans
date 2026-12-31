@@ -467,6 +467,70 @@ as $function$
         and private.marketplace_storage_scan_allows_read(p_document_id,p_version));
 $function$;
 
+create or replace function public.marketplace_kyc_document_scan_evidence(
+  p_document_id uuid,p_object_id uuid,p_version text
+) returns jsonb
+language plpgsql stable security definer set search_path=''
+as $function$
+declare
+  v_doc public.kyc_documents;
+  v_scan private.marketplace_storage_scans;
+  v_config boolean;
+  v_object_found boolean:=false;
+begin
+  if (auth.jwt()->>'role') is distinct from 'service_role' then
+    raise exception 'Marketplace scanner/analysis service required' using errcode='42501';
+  end if;
+  select * into v_doc from public.kyc_documents where id=p_document_id;
+  if not found then return jsonb_build_object('allowed',false,'reason','DOCUMENT_NOT_FOUND'); end if;
+  if v_doc.storage_provider='cloudflare_r2' then
+    if p_object_id is distinct from v_doc.id
+      or v_doc.storage_bucket is distinct from 'riverbanc-marketplace-documents-primary'
+      or v_doc.storage_version is distinct from p_version
+      or v_doc.storage_etag is distinct from p_version
+      or not exists(
+        select 1 from private.marketplace_kyc_r2_upload_objects r
+        where r.user_id=v_doc.user_id and r.object_key=v_doc.storage_path
+          and r.document_id=v_doc.id and r.status='linked' and r.etag=p_version
+      ) then
+      return jsonb_build_object('allowed',false,'reason','SOURCE_VERSION_MISMATCH');
+    end if;
+    v_object_found:=true;
+  elsif v_doc.storage_provider='supabase' then
+    if not exists(
+      select 1 from storage.objects o
+      where o.id=p_object_id and o.bucket_id='kyc-documents'
+        and o.name=v_doc.storage_path and o.version=p_version
+    ) then
+      return jsonb_build_object('allowed',false,'reason','SOURCE_VERSION_MISMATCH');
+    end if;
+    v_object_found:=true;
+  else
+    return jsonb_build_object('allowed',false,'reason','UNSUPPORTED_PROVIDER');
+  end if;
+  if not v_object_found then return jsonb_build_object('allowed',false,'reason','SOURCE_MISSING'); end if;
+  select require_clean_scan into v_config
+  from private.marketplace_storage_scan_config where singleton;
+  select * into v_scan from private.marketplace_storage_scans where object_id=p_object_id;
+  if not found then
+    return jsonb_build_object('allowed',coalesce(not v_config,false),'reason','SCAN_MISSING','verdict',null);
+  end if;
+  if v_scan.object_version is distinct from p_version then
+    return jsonb_build_object('allowed',false,'reason','SCAN_VERSION_STALE','verdict',v_scan.verdict);
+  end if;
+  return jsonb_build_object(
+    'allowed',v_scan.verdict='clean',
+    'reason',case when v_scan.verdict='clean' then null else 'SCAN_NOT_CLEAN' end,
+    'verdict',v_scan.verdict,
+    'sha256',v_scan.sha256,
+    'scanned_at',v_scan.scanned_at,
+    'engine_version',v_scan.engine_version
+  );
+end;
+$function$;
+revoke all on function public.marketplace_kyc_document_scan_evidence(uuid,uuid,text) from public,anon,authenticated;
+grant execute on function public.marketplace_kyc_document_scan_evidence(uuid,uuid,text) to service_role;
+
 revoke all on function public.marketplace_kyc_r2_reserve_upload(uuid,text,text,text,date,text,bigint,text,uuid,boolean) from public,anon,authenticated;
 revoke all on function public.marketplace_kyc_r2_register_upload(uuid,text,text,bigint,text,text) from public,anon,authenticated;
 revoke all on function public.marketplace_kyc_r2_authorize_read(uuid,uuid,text,text) from public,anon,authenticated;
