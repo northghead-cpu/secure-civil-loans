@@ -116,6 +116,7 @@ async function marketplaceRoute(request,env,url,corsHeaders){
    const permitted=await marketplaceRegistry(env,{action:"authorize-orphan-delete",owner_id,storage_path});
    if(permitted?.authorized!==true||permitted?.is_linked!==false)return json({error:"DELETE_NOT_AUTHORIZED"},403,corsHeaders);
    await env.MOBILE_DOCUMENTS.delete(storage_path);
+   await marketplaceRegistry(env,{action:"cancel-upload",owner_id,storage_path});
    return json({deleted:true,storage_path},200,corsHeaders);
   }
   return json({error:"NOT_FOUND"},404,corsHeaders);
