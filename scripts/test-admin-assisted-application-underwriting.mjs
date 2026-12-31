@@ -96,7 +96,7 @@ try {
   await db.exec("ROLLBACK");
 
   await db.exec(
-    await read("supabase/migrations/20261231070500_remove_legacy_loan_underwriting_trigger.sql"),
+    await read("supabase/migrations/20261231083220_remove_legacy_loan_underwriting_trigger.sql"),
   );
 
   const triggers = (
