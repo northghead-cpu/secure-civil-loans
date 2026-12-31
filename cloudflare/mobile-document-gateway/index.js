@@ -93,10 +93,10 @@ async function marketplaceRoute(request,env,url,corsHeaders){
     throw error;
    }
   }
-  if(url.pathname==="/marketplace/read"||url.pathname==="/marketplace/verify"){
+  if(url.pathname==="/marketplace/read"||url.pathname==="/marketplace/scan-read"||url.pathname==="/marketplace/verify"){
    const {document_id,owner_id,storage_path,version}=body;
    if(!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(document_id||"")||!marketplaceValidKey(owner_id,storage_path)||typeof version!=="string"||!version||version.length>128)return json({error:"INVALID_DOCUMENT_REFERENCE"},400,corsHeaders);
-   const authorized=await marketplaceRegistry(env,{action:url.pathname==="/marketplace/verify"?"authorize-verify":"authorize-read",document_id,owner_id,storage_path,version});
+   const authorizationAction=url.pathname==="/marketplace/verify"?"authorize-verify":url.pathname==="/marketplace/scan-read"?"authorize-scan-read":"authorize-read";\n   const authorized=await marketplaceRegistry(env,{action:authorizationAction,document_id,owner_id,storage_path,version});
    if(authorized?.authorized!==true)return json({error:"DOCUMENT_NOT_AUTHORIZED"},404,corsHeaders);
    if(!/^[0-9a-f]{64}$/.test(authorized.sha256||"")||!Number.isSafeInteger(authorized.byte_length)||authorized.byte_length<1||authorized.byte_length>12*1024*1024)return json({error:"REGISTRY_INTEGRITY_METADATA_INVALID"},409,corsHeaders);
    const object=await env.MOBILE_DOCUMENTS.get(storage_path);
