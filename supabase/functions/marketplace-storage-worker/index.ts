@@ -17,9 +17,9 @@ Deno.serve(
   makeHandler({
     token: Deno.env.get("MARKETPLACE_KYC_WORKER_TOKEN"),
     page: (after: string | null, before: string) =>
-      rpc("marketplace_security_source_page", { p_after: after, p_before: before }),
+      rpc("marketplace_storage_worker_source_page", { p_after: after, p_before: before }),
     object: (id: string) =>
-      rpc("marketplace_security_source_object", { p_id: id }),
+      rpc("marketplace_storage_worker_source_object", { p_id: id }),
     async read(item: {
       id: string;
       bucket_id: string;
@@ -64,7 +64,7 @@ Deno.serve(
       engine: string;
       definitions_at: string;
     }) =>
-      rpc("record_marketplace_storage_scan", {
+      rpc("marketplace_storage_worker_record_scan", {
         p_id: body.id,
         p_version: body.version,
         p_sha256: body.sha256,
