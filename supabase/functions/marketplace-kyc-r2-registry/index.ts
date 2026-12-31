@@ -112,6 +112,24 @@ async function runAction(db: SupabaseClient, body: Record<string, unknown>) {
       byte_length: !error ? data?.byte_length ?? null : null
     } };
   }
+  if (action === "authorize-scan-read") {
+    const documentId = uuid(body.document_id);
+    const owner = uuid(body.owner_id);
+    const key = text(body.storage_path);
+    const version = text(body.version, 128);
+    if (!documentId || !owner || !key || !version) return { status: 400, body: { error: "INVALID_DOCUMENT_REFERENCE" } };
+    const { data, error } = await db.rpc("marketplace_kyc_r2_authorize_scan_read", {
+      p_document_id: documentId,
+      p_user_id: owner,
+      p_object_key: key,
+      p_version: version,
+    });
+    return { status: 200, body: {
+      authorized: !error && data?.authorized === true,
+      sha256: !error ? data?.sha256 ?? null : null,
+      byte_length: !error ? data?.byte_length ?? null : null
+    } };
+  }
   if (action === "authorize-verify") {
     const documentId = uuid(body.document_id);
     const owner = uuid(body.owner_id);
