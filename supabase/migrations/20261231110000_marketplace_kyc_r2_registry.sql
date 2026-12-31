@@ -740,6 +740,100 @@ $function$;
 revoke all on function public.marketplace_kyc_document_scan_evidence(uuid,uuid,text) from public,anon,authenticated;
 grant execute on function public.marketplace_kyc_document_scan_evidence(uuid,uuid,text) to service_role;
 
+create or replace function private.marketplace_kyc_release_context(
+  p_handoff_id uuid,p_lender_name text,p_nonce uuid default null
+) returns jsonb
+language plpgsql security definer set search_path=''
+as $function$
+declare h public.application_handoffs%rowtype;p public.profiles%rowtype;docs jsonb;fp text;
+begin
+  if (auth.jwt()->>'role') is distinct from 'service_role' then
+    raise exception 'Trusted package source required' using errcode='42501';
+  end if;
+  if clock_timestamp()>='2026-11-30 22:00:00+00' then
+    raise exception 'Pilot ended' using errcode='55000';
+  end if;
+  select * into h from public.application_handoffs where id=p_handoff_id;
+  if not found or h.lender_name is distinct from p_lender_name or h.handshake_transfer_status is distinct from 'accepted'
+    or h.status not in ('authorized','preparing','sent_to_lender') or h.authorized_at is null
+    or coalesce(h.authorization_signature,'')='' or coalesce(h.authorization_version,'')=''
+    or not coalesce(h.information_categories @> array['Identity information','Employment information','Income information','Relevant supporting documents'],false)
+  then raise exception 'Current authorized lender handoff required' using errcode='42501'; end if;
+  select * into p from public.profiles where user_id=h.user_id;
+  if not found or p.account_status is distinct from 'active' or p.kyc_status not in ('VERIFIED','COMPLETED')
+    or not coalesce(p.consent_data_sharing_lenders,false)
+  then raise exception 'Current borrower verification and sharing consent required' using errcode='42501'; end if;
+  if p_nonce is not null then
+    perform pg_advisory_xact_lock(hashtextextended(h.id::text,801110));
+    if (select count(*) from private.kyc_release_nonces where handoff_id=h.id and created_at>clock_timestamp()-interval '1 hour')>=10
+    then raise exception 'Preparation rate limit' using errcode='54000'; end if;
+    insert into private.kyc_release_nonces(nonce,handoff_id) values(p_nonce,h.id);
+  end if;
+  if (select count(*) from public.kyc_documents where user_id=h.user_id and validation_status<>'REJECTED')<>7 then
+    raise exception 'Complete reviewed inventory required' using errcode='55000';
+  end if;
+  if exists(
+    select 1 from public.kyc_documents d
+    left join storage.objects o on o.bucket_id='kyc-documents' and o.name=d.storage_path
+    left join private.marketplace_kyc_r2_upload_objects r
+      on r.user_id=d.user_id and r.object_key=d.storage_path and r.document_id=d.id
+    left join private.marketplace_storage_scans s
+      on s.object_id=case when d.storage_provider='cloudflare_r2' then d.id else o.id end
+    where d.user_id=h.user_id and d.validation_status<>'REJECTED'
+      and (
+        d.validation_status<>'VALID'
+        or split_part(d.storage_path,'/',1)<>h.user_id::text
+        or case when d.storage_provider='cloudflare_r2' then
+          d.storage_bucket is distinct from 'riverbanc-marketplace-documents-primary'
+          or d.storage_version is null or d.storage_etag is distinct from d.storage_version
+          or r.status is distinct from 'linked' or r.etag is distinct from d.storage_version
+          or coalesce(r.byte_length,0) not between 1 and 5242880 or r.sha256 is null
+        else
+          d.storage_provider not in ('supabase') or o.id is null
+          or coalesce((o.metadata->>'size')::bigint,0) not between 1 and 5242880
+        end
+        or s.object_id is null or s.verdict<>'clean'
+        or s.object_version is distinct from case when d.storage_provider='cloudflare_r2' then d.storage_version else o.version end
+        or s.sha256 is distinct from case when d.storage_provider='cloudflare_r2' then r.sha256 else s.sha256 end
+        or s.definitions_at<clock_timestamp()-interval '48 hours'
+      )
+  ) then raise exception 'Current clean malware evidence required for every reviewed document' using errcode='55000'; end if;
+
+  select jsonb_agg(jsonb_build_object(
+    'document_id',d.id,
+    'id',case when d.storage_provider='cloudflare_r2' then d.id else o.id end,
+    'version',case when d.storage_provider='cloudflare_r2' then d.storage_version else o.version end,
+    'path',d.storage_path,'type',d.document_type,'side',d.document_side,'period',d.pay_period,
+    'size',case when d.storage_provider='cloudflare_r2' then r.byte_length else (o.metadata->>'size')::bigint end,
+    'sha256',s.sha256,'storage_provider',coalesce(d.storage_provider,'supabase'),
+    'storage_bucket',case when d.storage_provider='cloudflare_r2' then d.storage_bucket else 'kyc-documents' end,
+    'owner_id',d.user_id
+  ) order by d.document_type,d.document_side,d.pay_period,d.id)
+  into docs
+  from public.kyc_documents d
+  left join storage.objects o on o.bucket_id='kyc-documents' and o.name=d.storage_path
+  left join private.marketplace_kyc_r2_upload_objects r
+    on r.user_id=d.user_id and r.object_key=d.storage_path and r.document_id=d.id
+  join private.marketplace_storage_scans s
+    on s.object_id=case when d.storage_provider='cloudflare_r2' then d.id else o.id end
+  where d.user_id=h.user_id and d.validation_status='VALID';
+  if (select count(*) from jsonb_array_elements(docs)x where x->>'type'='NRC')<>2
+    or (select count(*) from jsonb_array_elements(docs)x where x->>'type'='NRC' and x->>'side'='FRONT')<>1
+    or (select count(*) from jsonb_array_elements(docs)x where x->>'type'='NRC' and x->>'side'='BACK')<>1
+    or (select count(*) from jsonb_array_elements(docs)x where x->>'type'='BANK_STATEMENT')<>1
+    or (select count(*) from jsonb_array_elements(docs)x where x->>'type'='INTRODUCTORY_LETTER')<>1
+    or (select count(distinct x->>'period') from jsonb_array_elements(docs)x where x->>'type'='PAYSLIP')<>3
+    or (select sum((x->>'size')::bigint) from jsonb_array_elements(docs)x)>20971520
+  then raise exception 'Package inventory limits' using errcode='55000'; end if;
+
+  fp:=encode(extensions.digest(convert_to(jsonb_build_object('documents',docs,'review',p.kyc_review_revision,
+    'profile',p.updated_at,'consents',p.consents_updated_at,'handoff',h.updated_at)::text,'utf8'),'sha256'),'hex');
+  return jsonb_build_object('handoff_id',h.id,'source_fingerprint',fp,'documents',docs,
+    'borrower',jsonb_build_object('full_name',p.full_name,'nrc_number',p.nrc_number,'employee_number',p.employee_number,
+      'employer',p.employer,'phone',p.phone,'gov_id_type',p.gov_id_type,'gov_id_number',p.gov_id_number));
+end
+$function$;
+
 create or replace function private.financial_assessment_evidence_source_matches(
   p_document_id uuid,p_user_id uuid,p_object_id uuid,p_version text,p_sha256 text,
   p_document_type text,p_pay_period date,p_validation_status text
