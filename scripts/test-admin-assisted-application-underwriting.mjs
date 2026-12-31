@@ -45,7 +45,7 @@ try {
     CREATE FUNCTION public.preserved_test_trigger()
     RETURNS trigger
     LANGUAGE plpgsql
-    AS $ BEGIN RETURN NEW; END; $;
+    AS $preserved$ BEGIN RETURN NEW; END; $preserved$;
 
     CREATE TRIGGER apply_credit_score
     BEFORE INSERT OR UPDATE ON public.loan_applications
