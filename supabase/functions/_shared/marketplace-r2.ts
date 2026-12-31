@@ -6,7 +6,8 @@ export interface R2DocumentReadInput {
   storagePath: string;
   version: string;
   maxBytes: number;
-  expectedSha256?: string | null;\n  purpose?: "scan" | "read";
+  expectedSha256?: string | null;
+  purpose?: "scan" | "read";
 }
 
 export interface R2DocumentReadResult {
@@ -39,7 +40,8 @@ export async function readR2KycDocument(
     || input.version.length > 128 || !Number.isSafeInteger(input.maxBytes) || input.maxBytes < 1) {
     throw new Error("DOCUMENT_PATH_BINDING_FAILED");
   }
-  const endpoint = input.purpose === "scan" ? "/marketplace/scan-read" : "/marketplace/read";\n  const response = await fetcher(new URL(endpoint, input.gatewayUrl), {
+  const endpoint = input.purpose === "scan" ? "/marketplace/scan-read" : "/marketplace/read";
+  const response = await fetcher(new URL(endpoint, input.gatewayUrl), {
     method: "POST",
     headers: {
       Authorization: `Bearer ${input.serviceToken}`,
