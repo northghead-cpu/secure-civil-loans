@@ -153,32 +153,40 @@ $function$;
 
 create or replace function public.marketplace_kyc_r2_authorize_read(
   p_document_id uuid,p_user_id uuid,p_object_key text,p_version text
-) returns boolean
+) returns jsonb
 language sql stable security definer set search_path=''
 as $function$
-  select (auth.jwt()->>'role')='service_role' and exists(
-    select 1 from public.kyc_documents d
+  select coalesce((
+    select jsonb_build_object(
+      'authorized',true,'sha256',r.sha256,'byte_length',r.byte_length
+    )
+    from public.kyc_documents d
     join private.marketplace_kyc_r2_upload_objects r
       on r.user_id=d.user_id and r.object_key=d.storage_path and r.document_id=d.id
-    where d.id=p_document_id and d.user_id=p_user_id
+    where (auth.jwt()->>'role')='service_role'
+      and d.id=p_document_id and d.user_id=p_user_id
       and d.storage_provider='cloudflare_r2'
       and d.storage_bucket='riverbanc-marketplace-documents-primary'
       and d.storage_path=p_object_key
       and d.storage_version=p_version and d.storage_etag=p_version
       and r.status='linked' and r.etag=p_version
-  );
+  ),jsonb_build_object('authorized',false));
 $function$;
 
 create or replace function public.marketplace_kyc_r2_authorize_verify(
   p_document_id uuid,p_user_id uuid,p_object_key text,p_version text
-) returns boolean
+) returns jsonb
 language sql stable security definer set search_path=''
 as $function$
-  select (auth.jwt()->>'role')='service_role' and exists(
-    select 1 from public.kyc_documents d
+  select coalesce((
+    select jsonb_build_object(
+      'authorized',true,'sha256',r.sha256,'byte_length',r.byte_length
+    )
+    from public.kyc_documents d
     join private.marketplace_kyc_r2_upload_objects r
       on r.user_id=d.user_id and r.object_key=d.storage_path and r.document_id=d.id
-    where d.id=p_document_id and d.user_id=p_user_id and d.storage_path=p_object_key
+    where (auth.jwt()->>'role')='service_role'
+      and d.id=p_document_id and d.user_id=p_user_id and d.storage_path=p_object_key
       and r.etag=p_version
       and (
         (d.storage_provider='supabase' and r.status='uploaded')
@@ -186,7 +194,7 @@ as $function$
           and d.storage_bucket='riverbanc-marketplace-documents-primary'
           and d.storage_version=p_version and d.storage_etag=p_version and r.status='linked')
       )
-  );
+  ),jsonb_build_object('authorized',false));
 $function$;
 
 create or replace function public.marketplace_kyc_r2_authorize_orphan_delete(
