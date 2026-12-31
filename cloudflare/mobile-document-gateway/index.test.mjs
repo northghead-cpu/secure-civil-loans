@@ -71,6 +71,21 @@ describe("marketplace routes on the existing mobile gateway", () => {
     expect(fetchSpy).not.toHaveBeenCalled();
     expect(env.objects.size).toBe(0);
   });
+  it("rejects a filename extension that does not match the declared content type", async () => {
+    const env = fakeEnv();
+    const fetchSpy = vi.fn();
+    globalThis.fetch = fetchSpy;
+    const response = await Worker.fetch(post("/marketplace/upload", {
+      owner_id: OWNER, document_type: "NRC", document_side: "FRONT",
+      content_type: "image/png",
+      storage_path: OWNER + "/nrc-front-1760000000001.pdf",
+      bytes_base64: asBase64(PNG)
+    }), env);
+    expect(response.status).toBe(415);
+    expect(fetchSpy).not.toHaveBeenCalled();
+    expect(env.objects.size).toBe(0);
+  });
+
   it("rejects unsupported content types and invalid image signatures", async () => {
     const env = fakeEnv();
     const wrongType = await Worker.fetch(post("/marketplace/upload", {
