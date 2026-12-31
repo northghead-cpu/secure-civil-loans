@@ -62,7 +62,8 @@ async function marketplaceRoute(request,env,url,corsHeaders){
    if(!marketplaceValidContent(bytes,content_type))return json({error:"INVALID_DOCUMENT_CONTENT"},422,corsHeaders);
    const digest=await marketplaceSha256(bytes);
    const isMigration=migration===true&&typeof document_id==="string";
-   if(migration===true&&!isMigration)return json({error:"INVALID_MIGRATION_REFERENCE"},400,corsHeaders);\n   const reservation=await marketplaceRegistry(env,{action:"authorize-upload",owner_id,document_type,document_side:document_side??null,storage_path,pay_period:pay_period??null,content_type,byte_length:bytes.length,sha256:digest,document_id:isMigration?document_id:null,migration:isMigration});
+   if(migration===true&&!isMigration)return json({error:"INVALID_MIGRATION_REFERENCE"},400,corsHeaders);
+   const reservation=await marketplaceRegistry(env,{action:"authorize-upload",owner_id,document_type,document_side:document_side??null,storage_path,pay_period:pay_period??null,content_type,byte_length:bytes.length,sha256:digest,document_id:isMigration?document_id:null,migration:isMigration});
    if(reservation?.authorized!==true)return json({error:"UPLOAD_NOT_AUTHORIZED"},403,corsHeaders);
    let created=false;
    try{
