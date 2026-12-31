@@ -43,7 +43,7 @@ const captureSourceMetadata = async (
     for (const item of expected) {
       const object = data.find((candidate) => candidate.name === item.name);
       if (!object?.id) throw Error("DOCUMENT_METADATA_UNAVAILABLE");
-      const sourceObject = await db.rpc("marketplace_security_source_object", { p_id: object.id });
+      const sourceObject = await db.rpc("marketplace_storage_worker_source_object", { p_id: object.id });
       if (sourceObject.error || sourceObject.data?.id !== object.id
         || sourceObject.data?.bucket_id !== "kyc-documents"
         || sourceObject.data?.name !== item.path
@@ -229,7 +229,7 @@ Deno.serve(async (req: Request) => {
         if (download.error || !download.data) throw Error("DOCUMENT_DOWNLOAD_FAILED");
         if (download.data.size > 12 * 1024 * 1024) throw Error("DOCUMENT_TOO_LARGE");
         bytes = new Uint8Array(await download.data.arrayBuffer());
-        const currentSource = await db.rpc("marketplace_security_source_object", {
+        const currentSource = await db.rpc("marketplace_storage_worker_source_object", {
           p_id: source.storage_object_id,
         });
         if (currentSource.error || currentSource.data?.id !== source.storage_object_id
