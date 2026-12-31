@@ -793,7 +793,7 @@ begin
     or v_scan.definitions_at<statement_timestamp()-interval '48 hours'
     or v_scan.definitions_at>statement_timestamp()+interval '5 minutes' then
     return jsonb_build_object('allowed',false,'reason','SCAN_NOT_CLEAN_OR_STALE',
-      'verdict',v_scan.verdict,'byte_length',v_byte_length,
+      'verdict',v_scan.verdict,'byte_length',v_byte_length,'version',p_version,
       'sha256',v_scan.sha256,'scanned_at',v_scan.scanned_at,
       'engine_version',v_scan.engine_version);
   end if;
