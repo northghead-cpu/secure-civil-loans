@@ -88,7 +88,7 @@ async function marketplaceRoute(request,env,url,corsHeaders){
     return json({path:storage_path,storage_provider:"cloudflare_r2",storage_bucket:"riverbanc-marketplace-documents-primary",storage_version:check.etag,storage_etag:check.etag,sha256:digest,size:bytes.length},201,corsHeaders);
    }catch(error){
     if(created)await env.MOBILE_DOCUMENTS.delete(storage_path).catch(()=>{});
-    await marketplaceRegistry(env,{action:"cancel-upload",owner_id,storage_path}).catch(()=>{});
+    if(created)await marketplaceRegistry(env,{action:"cancel-upload",owner_id,storage_path}).catch(()=>{});
     throw error;
    }
   }
