@@ -104,28 +104,26 @@ const UsersApplications = () => {
       net: app.net_salary?.toString() || "",
     });
     setAdminNotes(app.admin_notes || "");
-    const { data: files, error: listError } = await supabase.storage
-      .from("kyc-documents")
-      .list(app.user_id);
-    if (listError) {
-      toast.error("Failed to load application documents");
+    const { data: registered, error: registeredError } = await supabase
+      .from("kyc_documents")
+      .select("id,storage_path")
+      .eq("user_id", app.user_id);
+    if (registeredError) {
+      toast.error("Failed to load registered document references");
       return;
     }
-    if (files) {
-      const registered = await supabase.from("kyc_documents")
-        .select("id,storage_path")
-        .eq("user_id", app.user_id);
-      if (registered.error) {
-        toast.error("Failed to load registered document references");
-        return;
-      }
-      const documentIds = new Map((registered.data ?? []).map((row) => [row.storage_path, row.id]));
-      setDocuments(files.filter((f) => isValidKycFileName(f.name))
-        .map((f) => {
-          const path = `${app.user_id}/${f.name}`;
-          return { id: documentIds.get(path), name: f.name, path };
-        }));
-    }
+    setDocuments((registered ?? [])
+      .filter((row) => {
+        const prefix = app.user_id + "/";
+        if (!row.storage_path?.startsWith(prefix)) return false;
+        const name = row.storage_path.slice(prefix.length);
+        return isValidKycFileName(name);
+      })
+      .map((row) => ({
+        id: row.id,
+        name: row.storage_path.slice(app.user_id.length + 1),
+        path: row.storage_path,
+      })));
   };
   const updateApplication = async (
     updates: Record<string, string | number | null | boolean>,
