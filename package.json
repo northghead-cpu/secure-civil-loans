@@ -5,6 +5,7 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
+    "prebuild": "npm run test:admin-underwriting && npm test && npm run lint && npx tsc -b",
     "build": "vite build && node scripts/check-csp.mjs",
     "build:dev": "vite build --mode development",
     "lint": "eslint .",
@@ -12,6 +13,7 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "test:db-ui": "node scripts/test-ui-database.mjs",
+    "test:admin-underwriting": "node scripts/test-admin-assisted-application-underwriting.mjs",
     "test:storage-security": "node scripts/test-marketplace-storage.mjs",
     "test:security": "node scripts/test-assessment-remediation.mjs",
     "test:database-foundation": "node scripts/test-marketplace-database-foundation.mjs",
