@@ -73,7 +73,6 @@ try {
   await db.exec(await read("supabase/migrations/20261109114704_marketplace_scan_quarantine.sql"));
   await db.exec(await read("supabase/migrations/20261109115530_marketplace_worker_object_lookup.sql"));
   await db.exec(await read("supabase/migrations/20261109120438_marketplace_scan_evidence_ordering.sql"));
-  await db.exec(await read("supabase/migrations/20261231110000_marketplace_kyc_r2_registry.sql"));
   await claims(a);await db.exec("set role authenticated");
   await assert.rejects(db.query("select public.marketplace_security_source_page(null,now())"),e=>e.code==='42501');
   check("Borrowers cannot invoke the backup source listing",true);
