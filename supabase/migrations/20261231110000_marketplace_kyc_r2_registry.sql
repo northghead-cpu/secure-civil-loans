@@ -985,6 +985,7 @@ begin
         on s.object_id=case when d.storage_provider='cloudflare_r2' then d.id else o.id end
       where d.id=(item->>'document_id')::uuid and d.user_id=h.user_id and d.validation_status='VALID'
         and d.document_type=item->>'document_type'
+        and d.document_side is not distinct from nullif(item->>'document_side','')
         and d.pay_period is not distinct from nullif(item->>'pay_period','')::date
         and coalesce((item->>'size_bytes')::bigint,0) between 1 and 5242880
         and (
@@ -1093,6 +1094,7 @@ as $function$
       and r.status='uploaded' and r.etag=p_etag and r.sha256=p_sha256 and r.byte_length=p_byte_length
       and s.object_version=p_etag and s.sha256=p_sha256 and s.verdict='clean'
       and s.definitions_at>=statement_timestamp()-interval '48 hours'
+      and s.definitions_at<=statement_timestamp()+interval '5 minutes'
   );
 $function$;
 revoke all on function public.marketplace_kyc_r2_scan_ready(uuid,uuid,text,text,bigint,text) from public,anon,authenticated;
