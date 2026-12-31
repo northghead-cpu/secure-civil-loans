@@ -156,6 +156,7 @@ async function run() {
   }
   const gatewayUrl = process.env.MARKETPLACE_KYC_GATEWAY_URL ?? "";
   const token = process.env.MARKETPLACE_KYC_SERVICE_TOKEN ?? "";
+  if (execute && verifyOnly) throw new Error("SELECT_ONE_MIGRATION_MODE");
   if ((execute || verifyOnly) && (!gatewayUrl.startsWith("https://") || token.length < 43)) {
     throw new Error("PRIVATE_R2_GATEWAY_CONFIGURATION_REQUIRED");
   }
@@ -199,6 +200,11 @@ async function run() {
       entry.source_present = true;
       entry.sha256 = source.digest;
       entry.byte_length = source.size;
+      if (row.storage_provider === "cloudflare_r2" && !execute && !verifyOnly) {
+        entry.outcome = "r2_present_not_verified";
+        report.push(entry);
+        continue;
+      }
       if (row.storage_provider === "supabase") {
         if (!execute) {
           entry.outcome = verifyOnly ? "not_migrated" : "dry_run_ready";
@@ -297,6 +303,7 @@ async function run() {
     dry_run_ready: report.filter((entry) => entry.outcome === "dry_run_ready").length,
     failed: report.filter((entry) => entry.outcome === "failed").length,
     not_migrated: report.filter((entry) => entry.outcome === "not_migrated").length,
+    r2_present_not_verified: report.filter((entry) => entry.outcome === "r2_present_not_verified").length,
     originals_retained: report.filter((entry) => entry.source_present).length,
     unreferenced_objects_selected: 0,
     records: report
