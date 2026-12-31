@@ -85,7 +85,8 @@ begin
     or p_content_type not in ('application/pdf','image/jpeg','image/png')
     or p_byte_length is null or p_byte_length not between 1 and 5242880
     or p_sha256 is null or p_sha256 !~ '^[0-9a-f]{64}$'
-    or (p_document_type='PAYSLIP' and (p_pay_period is null or p_pay_period<>date_trunc('month',p_pay_period)::date))
+    or (p_document_type='PAYSLIP' and p_pay_period is not null and p_pay_period<>date_trunc('month',p_pay_period)::date)
+    or (p_migration and p_document_type='PAYSLIP' and p_pay_period is null)
     or (p_document_type<>'PAYSLIP' and p_pay_period is not null) then
     raise exception 'Invalid marketplace KYC upload metadata' using errcode='22023';
   end if;
@@ -153,20 +154,26 @@ $function$;
 
 create or replace function public.marketplace_kyc_r2_authorize_read(
   p_document_id uuid,p_user_id uuid,p_object_key text,p_version text
-) returns boolean
+) returns jsonb
 language sql stable security definer set search_path=''
 as $function$
-  select (auth.jwt()->>'role')='service_role' and exists(
-    select 1 from public.kyc_documents d
+  select coalesce((
+    select jsonb_build_object('authorized',true,'sha256',r.sha256,'byte_length',r.byte_length)
+    from public.kyc_documents d
     join private.marketplace_kyc_r2_upload_objects r
       on r.user_id=d.user_id and r.object_key=d.storage_path and r.document_id=d.id
-    where d.id=p_document_id and d.user_id=p_user_id
+    join private.marketplace_storage_scans s on s.object_id=d.id
+    where (auth.jwt()->>'role')='service_role'
+      and d.id=p_document_id and d.user_id=p_user_id
       and d.storage_provider='cloudflare_r2'
       and d.storage_bucket='riverbanc-marketplace-documents-primary'
       and d.storage_path=p_object_key
       and d.storage_version=p_version and d.storage_etag=p_version
       and r.status='linked' and r.etag=p_version
-  );
+      and s.object_version=p_version and s.sha256=r.sha256 and s.verdict='clean'
+      and s.definitions_at>=statement_timestamp()-interval '48 hours'
+      and s.definitions_at<=statement_timestamp()+interval '5 minutes'
+  ),jsonb_build_object('authorized',false));
 $function$;
 
 create or replace function public.marketplace_kyc_r2_authorize_scan_read(
@@ -267,13 +274,29 @@ begin
       and d.storage_provider='supabase'
     for update;
   if not found then
-    return exists(select 1 from public.kyc_documents d where d.id=p_document_id
-      and d.storage_provider='cloudflare_r2' and d.storage_version=p_etag and d.storage_etag=p_etag);
+    return exists(
+      select 1 from public.kyc_documents d
+      join private.marketplace_kyc_r2_upload_objects r
+        on r.user_id=d.user_id and r.object_key=d.storage_path and r.document_id=d.id
+      join private.marketplace_storage_scans s on s.object_id=d.id
+      where d.id=p_document_id and d.user_id=p_user_id
+        and d.storage_provider='cloudflare_r2' and d.storage_version=p_etag and d.storage_etag=p_etag
+        and r.status='linked' and r.etag=p_etag and r.sha256=p_sha256 and r.byte_length=p_byte_length
+        and s.object_version=p_etag and s.sha256=p_sha256 and s.verdict='clean'
+        and s.definitions_at>=statement_timestamp()-interval '48 hours'
+        and s.definitions_at<=statement_timestamp()+interval '5 minutes'
+    );
   end if;
-  if not exists(select 1 from private.marketplace_kyc_r2_upload_objects r
+  if not exists(
+    select 1 from private.marketplace_kyc_r2_upload_objects r
+    join private.marketplace_storage_scans s on s.object_id=p_document_id
     where r.user_id=p_user_id and r.object_key=p_storage_path and r.document_id=p_document_id
-      and r.status='uploaded' and r.etag=p_etag and r.sha256=p_sha256 and r.byte_length=p_byte_length) then
-    raise exception 'R2 readback evidence does not match KYC source' using errcode='40001';
+      and r.status='uploaded' and r.etag=p_etag and r.sha256=p_sha256 and r.byte_length=p_byte_length
+      and s.object_version=p_etag and s.sha256=p_sha256 and s.verdict='clean'
+      and s.definitions_at>=statement_timestamp()-interval '48 hours'
+      and s.definitions_at<=statement_timestamp()+interval '5 minutes'
+  ) then
+    raise exception 'R2 readback and current clean malware scan evidence required' using errcode='40001';
   end if;
   update public.kyc_documents
   set storage_provider='cloudflare_r2',
@@ -304,7 +327,7 @@ begin
     and etag is not null and document_id is null
     and document_type=new.document_type
     and document_side is not distinct from new.document_side
-    and pay_period is not distinct from new.pay_period
+    and (pay_period is null or pay_period is not distinct from new.pay_period)
   for update;
   if found then
     new.storage_provider:='cloudflare_r2';
@@ -325,9 +348,10 @@ as $function$
 begin
   if new.storage_provider='cloudflare_r2' then
     update private.marketplace_kyc_r2_upload_objects
-      set status='linked',document_id=new.id,linked_at=clock_timestamp()
+      set status='linked',document_id=new.id,pay_period=new.pay_period,linked_at=clock_timestamp()
     where user_id=new.user_id and object_key=new.storage_path
-      and status='uploaded' and etag=new.storage_version and document_id is null;
+      and status='uploaded' and etag=new.storage_version and document_id is null
+      and (pay_period is null or pay_period is not distinct from new.pay_period);
     if not found then raise exception 'R2 KYC registry link failed' using errcode='40001'; end if;
   end if;
   return new;
@@ -430,13 +454,20 @@ begin
       where o.bucket_id in ('kyc-documents','payslips','payment-receipts')
         and o.created_at<=p_before and (p_after is null or o.id>p_after)
       union all
-      select d.id,d.storage_bucket as bucket_id,d.storage_path as name,d.storage_version as version,
-        d.updated_at,jsonb_build_object('size',r.byte_length,'sha256',r.sha256,'owner_id',d.user_id) as metadata,d.created_at
+      select d.id,'riverbanc-marketplace-documents-primary'::text as bucket_id,
+        d.storage_path as name,r.etag as version,d.updated_at,
+        jsonb_build_object('size',r.byte_length,'sha256',r.sha256,'owner_id',d.user_id,
+          'document_id',d.id,'document_type',d.document_type,'storage_provider','cloudflare_r2') as metadata,d.created_at
       from public.kyc_documents d
       join private.marketplace_kyc_r2_upload_objects r
         on r.user_id=d.user_id and r.object_key=d.storage_path and r.document_id=d.id
-      where d.storage_provider='cloudflare_r2'
-        and r.status='linked' and r.etag=d.storage_version
+      where r.status in ('uploaded','linked') and r.etag is not null
+        and (
+          (coalesce(d.storage_provider,'supabase')='supabase' and r.status='uploaded')
+          or (d.storage_provider='cloudflare_r2' and r.status='linked'
+            and d.storage_bucket='riverbanc-marketplace-documents-primary'
+            and r.etag=d.storage_version)
+        )
         and d.created_at<=p_before and (p_after is null or d.id>p_after)
     ) sources order by id limit 100
   ) q;
@@ -453,15 +484,20 @@ begin
   select jsonb_build_object('id',o.id,'bucket_id',o.bucket_id,'name',o.name,'version',o.version,'metadata',o.metadata)
     into result from storage.objects o where o.id=p_id and o.bucket_id in ('kyc-documents','payslips','payment-receipts');
   if result is not null then return result; end if;
-  select jsonb_build_object('id',d.id,'bucket_id',d.storage_bucket,'name',d.storage_path,'version',d.storage_version,
+  select jsonb_build_object(
+    'id',d.id,'bucket_id','riverbanc-marketplace-documents-primary','name',d.storage_path,'version',r.etag,
     'metadata',jsonb_build_object('size',r.byte_length,'sha256',r.sha256,'owner_id',d.user_id,
-      'document_type',d.document_type,'storage_provider','cloudflare_r2'))
-    into result
-  from public.kyc_documents d
-  join private.marketplace_kyc_r2_upload_objects r
-    on r.user_id=d.user_id and r.object_key=d.storage_path and r.document_id=d.id
-  where d.id=p_id and d.storage_provider='cloudflare_r2'
-    and r.status='linked' and r.etag=d.storage_version;
+      'document_id',d.id,'document_type',d.document_type,'storage_provider','cloudflare_r2')
+  ) into result
+  from private.marketplace_kyc_r2_upload_objects r
+  join public.kyc_documents d on d.user_id=r.user_id and d.storage_path=r.object_key
+  where d.id=p_id and r.document_id=d.id and r.etag is not null
+    and (
+      (coalesce(d.storage_provider,'supabase')='supabase' and r.status='uploaded')
+      or (d.storage_provider='cloudflare_r2' and r.status='linked'
+        and d.storage_bucket='riverbanc-marketplace-documents-primary'
+        and r.etag=d.storage_version)
+    );
   return result;
 end;
 $function$;
@@ -485,9 +521,13 @@ begin
     perform 1 from public.kyc_documents d
       join private.marketplace_kyc_r2_upload_objects r
         on r.user_id=d.user_id and r.object_key=d.storage_path and r.document_id=d.id
-      where d.id=p_id and d.storage_provider='cloudflare_r2'
-        and d.storage_bucket='riverbanc-marketplace-documents-primary'
-        and d.storage_version=p_version and r.etag=p_version and r.status='linked'
+      where d.id=p_id and r.etag=p_version
+        and (
+          (coalesce(d.storage_provider,'supabase')='supabase' and r.status='uploaded')
+          or (d.storage_provider='cloudflare_r2' and d.storage_bucket='riverbanc-marketplace-documents-primary'
+            and d.storage_version=p_version and r.status='linked')
+        )
+        and (p_verdict='error' or r.sha256=p_sha256)
         for share of d,r;
     if not found then raise exception 'Source version changed' using errcode='40001'; end if;
   end if;
