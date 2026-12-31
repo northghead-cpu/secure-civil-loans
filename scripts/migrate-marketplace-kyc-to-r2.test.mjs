@@ -45,6 +45,18 @@ describe("marketplace KYC R2 migration inventory and verification", () => {
     expect(selectRegisteredDocuments(inventory())).toHaveLength(31);
   });
 
+  it("rejects duplicate document ids and duplicate storage paths", () => {
+    const duplicateIds = inventory().map((entry, i) => i === 1 ? { ...entry, id: "f3090000-0000-4000-8000-000000000001" } : entry);
+    const duplicatePaths = inventory().map((entry, i) => i === 1 ? { ...entry, storage_path: owner + "/nrc-front-176000000001.png" } : entry);
+    expect(() => selectRegisteredDocuments(duplicateIds)).toThrow("REGISTERED_KYC_INVENTORY_INVALID");
+    expect(() => selectRegisteredDocuments(duplicatePaths)).toThrow("REGISTERED_KYC_INVENTORY_INVALID");
+  });
+
+  it("rejects document types outside the KYC inventory contract", () => {
+    const invalid = inventory().map((entry, i) => i === 0 ? { ...entry, document_type: "UNRELATED" } : entry);
+    expect(() => selectRegisteredDocuments(invalid)).toThrow("REGISTERED_KYC_INVENTORY_INVALID");
+  });
+
   it("keeps rejected and pending statuses unchanged during provider selection", () => {
     const rows = inventory(i => ({ validation_status: i === 0 ? "REJECTED" : i === 1 ? "PENDING" : "VALID" }));
     const selected = selectRegisteredDocuments(rows);
