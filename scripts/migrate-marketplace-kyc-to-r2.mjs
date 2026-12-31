@@ -1,4 +1,5 @@
 import { createClient } from "@supabase/supabase-js";
+import { sourceFromEnv, clamScanner } from "../ops/kyc-security/adapters.mjs";
 import { createHash } from "node:crypto";
 import { pathToFileURL } from "node:url";
 
@@ -148,6 +149,18 @@ async function run() {
     .limit(100);
   if (error || !Array.isArray(rows)) throw new Error("REGISTERED_KYC_INVENTORY_UNAVAILABLE");
   const pending = selectRegisteredDocuments(rows);
+  let scanner = null;
+  let scanSource = null;
+  let scanEngine = null;
+  if (execute) {
+    scanner = clamScanner();
+    scanEngine = await scanner.preflight();
+    const definitionsAge = Date.now() - Date.parse(scanEngine.definitions_at);
+    if (!Number.isFinite(definitionsAge) || definitionsAge < -300000 || definitionsAge > 48 * 60 * 60 * 1000) {
+      throw new Error("CLAMAV_DEFINITIONS_STALE");
+    }
+    scanSource = sourceFromEnv();
+  }
   const report = [];
   for (const row of rows) {
     const entry = {
@@ -193,6 +206,33 @@ async function run() {
             verified.byte_length !== source.size || verified.version !== receipt.storage_version) {
           throw new Error("R2_READBACK_VERIFICATION_FAILED");
         }
+        const verdict = await scanner.scan(source.bytes);
+        if (verdict !== "clean") {
+          await scanSource.recordScan({
+            id: row.id,
+            bucket_id: R2_BUCKET,
+            name: row.storage_path,
+            version: receipt.storage_version,
+            metadata: { size: source.size, sha256: source.digest, owner_id: row.user_id }
+          }, source.digest, verdict, scanEngine);
+          throw new Error(verdict === "infected" ? "R2_MALWARE_INFECTED" : "R2_MALWARE_SCAN_ERROR");
+        }
+        await scanSource.recordScan({
+          id: row.id,
+          bucket_id: R2_BUCKET,
+          name: row.storage_path,
+          version: receipt.storage_version,
+          metadata: { size: source.size, sha256: source.digest, owner_id: row.user_id }
+        }, source.digest, verdict, scanEngine);
+        const { data: scanReady, error: scanReadyError } = await admin.rpc("marketplace_kyc_r2_scan_ready", {
+          p_document_id: row.id,
+          p_user_id: row.user_id,
+          p_storage_path: row.storage_path,
+          p_sha256: source.digest,
+          p_byte_length: source.size,
+          p_etag: receipt.storage_version
+        });
+        if (scanReadyError || scanReady !== true) throw new Error("R2_CLEAN_SCAN_NOT_ACCEPTED");
         const { data: committed, error: commitError } = await admin.rpc("marketplace_kyc_r2_commit_migration", {
           p_document_id: row.id,
           p_user_id: row.user_id,
