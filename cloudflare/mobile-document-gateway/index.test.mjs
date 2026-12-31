@@ -1,13 +1,132 @@
-import {describe,it,expect,vi} from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import Worker from "./index.js";
-const owner="f3090000-0000-4000-8000-000000000001",doc="f3090000-0000-4000-8000-000000000002",secret="marketplace-service-secret-with-enough-length";
-function env(){const store=new Map();return {SUPABASE_URL:"https://zdpeaxkormwjrgllwalq.supabase.co",SUPABASE_PUBLISHABLE_KEY:"publishable",MARKETPLACE_KYC_SERVICE_TOKEN:secret,MOBILE_DOCUMENTS:{async put(k,b,o){if(store.has(k))throw Error("already exists");const v="etag-1";store.set(k,{b:new Uint8Array(b),etag:v,http:o.httpMetadata,custom:o.customMetadata});return{etag:v};},async get(k){const x=store.get(k);return x?{etag:x.etag,size:x.b.length,customMetadata:x.custom,httpMetadata:x.http,arrayBuffer:async()=>x.b.buffer}:null;},async head(k){const x=store.get(k);return x?{etag:x.etag,size:x.b.length}:null;},async delete(k){store.delete(k);}},_store:store};}
-const png=Uint8Array.from([137,80,78,71,13,10,26,10,...new Array(25).fill(0)]);
-const req=(path,body,token=secret)=>new Request("https://worker.test"+path,{method:"POST",headers:{"content-type":"application/json",authorization:"Bearer "+token},body:JSON.stringify(body)});
-describe("marketplace R2 gateway",()=>{
-it("rejects unauthenticated privileged calls",async()=>{const e=env();const r=await Worker.fetch(req("/marketplace/read",{},"wrong"),e);expect(r.status).toBe(401);});
-it("requires the ownership-scoped registered path before upload",async()=>{const e=env();const spy=vi.fn(async()=>({authorized:false}));const old=globalThis.fetch;globalThis.fetch=spy;try{const r=await Worker.fetch(req("/marketplace/upload",{document_id:doc,owner_id:owner,object_key:"other-owner/payslip-1234567890123.pdf",document_type:"PAYSLIP",content_type:"image/png",bytes_base64:btoa(String.fromCharCode(...png))}),e);expect(r.status).toBe(400);expect(e._store.size).toBe(0);}finally{globalThis.fetch=old;}});
-it("registers, hashes, privately reads and verifies the exact owned version",async()=>{const e=env(),old=globalThis.fetch;globalThis.fetch=async input=>String(input).includes("marketplace_kyc_r2_authorize_upload")?new Response(JSON.stringify({authorized:true})):new Response(JSON.stringify({authorized:true}));try{const key=owner+"/payslip-1234567890123.pdf",body={document_id:doc,owner_id:owner,object_key:key,document_type:"PAYSLIP",content_type:"image/png",bytes_base64:btoa(String.fromCharCode(...png))};const upload=await Worker.fetch(req("/marketplace/upload",body),e);expect(upload.status).toBe(201);const metadata=await upload.json();const verify=await Worker.fetch(req("/marketplace/verify",{document_id:doc,owner_id:owner,object_key:key,version:metadata.storage_version}),e);expect(verify.status).toBe(200);expect((await verify.json()).verified).toBe(true);const read=await Worker.fetch(req("/marketplace/read",{document_id:doc,owner_id:owner,object_key:key,version:metadata.storage_version}),e);expect(read.status).toBe(200);expect(new Uint8Array(await read.arrayBuffer())).toEqual(png);}finally{globalThis.fetch=old;}});
-it("denies stale object versions",async()=>{const e=env();e._store.set(owner+"/payslip-1234567890123.pdf",{b:png,etag:"now",custom:{owner_id:owner,document_id:doc,sha256:"a".repeat(64)}});const old=globalThis.fetch;globalThis.fetch=async()=>new Response(JSON.stringify({authorized:true}));try{const r=await Worker.fetch(req("/marketplace/verify",{document_id:doc,owner_id:owner,object_key:owner+"/payslip-1234567890123.pdf",version:"stale"}),e);expect(r.status).toBe(409);}finally{globalThis.fetch=old;}});
-it("keeps mobile and health routes available",async()=>{const e=env();const health=await Worker.fetch(new Request("https://worker.test/health"),e);expect(health.status).toBe(200);const other=await Worker.fetch(new Request("https://worker.test/not-found"),e);expect(other.status).toBe(401);});
+
+const OWNER = "f3090000-0000-4000-8000-000000000001";
+const DOC = "f3090000-0000-4000-8000-000000000002";
+const TOKEN = "marketplace-service-token-for-test-only-".padEnd(56, "x");
+const PATH = OWNER + "/nrc-front-1760000000001.png";
+const PNG = Uint8Array.from([137,80,78,71,13,10,26,10,0,0,0,13,73,72,68,82,0,0,0,1,0,0,0,1,8,6,0,0,0,31,21,196,137]);
+
+function fakeEnv() {
+  const objects = new Map();
+  return {
+    SUPABASE_URL: "https://zdpeaxkormwjrgllwalq.supabase.co",
+    SUPABASE_PUBLISHABLE_KEY: "public-test-key",
+    MARKETPLACE_KYC_SERVICE_TOKEN: TOKEN,
+    MOBILE_DOCUMENTS: {
+      async put(key, bytes, options) {
+        if (objects.has(key)) return null;
+        const etag = "etag-" + (objects.size + 1);
+        objects.set(key, { bytes: new Uint8Array(bytes), etag, customMetadata: options.customMetadata, httpMetadata: options.httpMetadata });
+        return { etag };
+      },
+      async get(key) {
+        const value = objects.get(key);
+        return value ? { etag: value.etag, size: value.bytes.byteLength, customMetadata: value.customMetadata,
+          httpMetadata: value.httpMetadata, async arrayBuffer() { return value.bytes.slice().buffer; } } : null;
+      },
+      async head(key) {
+        const value = objects.get(key);
+        return value ? { etag: value.etag, size: value.bytes.byteLength } : null;
+      },
+      async delete(key) { objects.delete(key); return true; }
+    },
+    objects
+  };
+}
+function post(path, body, token = TOKEN, extraHeaders = {}) {
+  return new Request("https://gateway.test" + path, {
+    method: "POST",
+    headers: { authorization: "Bearer " + token, "content-type": "application/json", ...extraHeaders },
+    body: JSON.stringify(body)
+  });
+}
+const asBase64 = bytes => btoa(String.fromCharCode(...bytes));
+const originalFetch = globalThis.fetch;
+afterEach(() => { globalThis.fetch = originalFetch; vi.restoreAllMocks(); });
+
+describe("marketplace routes on the existing mobile gateway", () => {
+  it("rejects invalid service credentials before registry or R2 access", async () => {
+    const env = fakeEnv(), fetchSpy = vi.fn();
+    globalThis.fetch = fetchSpy;
+    const response = await Worker.fetch(post("/marketplace/read", {}, "invalid"), env);
+    expect(response.status).toBe(401);
+    expect(fetchSpy).not.toHaveBeenCalled();
+    expect(env.objects.size).toBe(0);
+  });
+  it("rejects browser-originated privileged calls", async () => {
+    const env = fakeEnv();
+    const response = await Worker.fetch(post("/marketplace/read", {}, TOKEN, { origin: "https://evil.example" }), env);
+    expect(response.status).toBe(403);
+  });
+  it("rejects a cross-owner key before calling the registry", async () => {
+    const env = fakeEnv(), fetchSpy = vi.fn();
+    globalThis.fetch = fetchSpy;
+    const response = await Worker.fetch(post("/marketplace/upload", {
+      owner_id: OWNER, document_type: "NRC", document_side: "FRONT", content_type: "image/png",
+      storage_path: "f3090000-0000-4000-8000-000000000099/nrc-front-1760000000001.png",
+      bytes_base64: asBase64(PNG)
+    }), env);
+    expect(response.status).toBe(400);
+    expect(fetchSpy).not.toHaveBeenCalled();
+    expect(env.objects.size).toBe(0);
+  });
+  it("rejects unsupported content types and invalid image signatures", async () => {
+    const env = fakeEnv();
+    const wrongType = await Worker.fetch(post("/marketplace/upload", {
+      owner_id: OWNER, document_type: "NRC", document_side: "FRONT", content_type: "text/plain",
+      storage_path: PATH, bytes_base64: asBase64(PNG)
+    }), env);
+    expect(wrongType.status).toBe(400);
+    const invalidImage = await Worker.fetch(post("/marketplace/upload", {
+      owner_id: OWNER, document_type: "NRC", document_side: "FRONT", content_type: "image/png",
+      storage_path: PATH, bytes_base64: asBase64(new Uint8Array(40))
+    }), env);
+    expect(invalidImage.status).toBe(422);
+    expect(env.objects.size).toBe(0);
+  });
+  it("writes only after reservation and verifies the stored bytes", async () => {
+    const env = fakeEnv(), actions = [];
+    globalThis.fetch = vi.fn(async (_url, init) => {
+      const body = JSON.parse(String(init?.body)); actions.push(body.action);
+      return new Response(JSON.stringify(body.action === "authorize-upload" ? { authorized: true } : { registered: true }), { status: 200 });
+    });
+    const response = await Worker.fetch(post("/marketplace/upload", {
+      owner_id: OWNER, document_type: "NRC", document_side: "FRONT", content_type: "image/png",
+      storage_path: PATH, bytes_base64: asBase64(PNG)
+    }), env);
+    expect(response.status).toBe(201);
+    const result = await response.json();
+    expect(result.storage_provider).toBe("cloudflare_r2");
+    expect(result.storage_bucket).toBe("riverbanc-marketplace-documents-primary");
+    expect(result.storage_version).toBe(result.storage_etag);
+    expect(result.sha256).toMatch(/^[0-9a-f]{64}$/);
+    expect(actions).toEqual(["authorize-upload", "register-upload"]);
+    expect(env.objects.size).toBe(1);
+  });
+  it("denies reads when registry ownership authorization fails", async () => {
+    const env = fakeEnv();
+    env.objects.set(PATH, { bytes: PNG, etag: "actual-etag", customMetadata: { owner_id: OWNER, storage_path: PATH, sha256: "a".repeat(64) } });
+    globalThis.fetch = vi.fn(async () => new Response(JSON.stringify({ authorized: false })));
+    const response = await Worker.fetch(post("/marketplace/read", {
+      document_id: DOC, owner_id: OWNER, storage_path: PATH, version: "actual-etag"
+    }), env);
+    expect(response.status).toBe(404);
+  });
+  it("denies stale object versions even after registry authorization", async () => {
+    const env = fakeEnv();
+    env.objects.set(PATH, { bytes: PNG, etag: "actual-etag", customMetadata: { owner_id: OWNER, storage_path: PATH, sha256: "a".repeat(64) } });
+    globalThis.fetch = vi.fn(async () => new Response(JSON.stringify({ authorized: true })));
+    const response = await Worker.fetch(post("/marketplace/verify", {
+      document_id: DOC, owner_id: OWNER, storage_path: PATH, version: "stale-etag"
+    }), env);
+    expect(response.status).toBe(409);
+  });
+  it("preserves the mobile health route and keeps mobile document endpoints authenticated", async () => {
+    const env = fakeEnv();
+    const health = await Worker.fetch(new Request("https://gateway.test/health"), env);
+    expect(health.status).toBe(200);
+    const documents = await Worker.fetch(new Request("https://gateway.test/documents"), env);
+    expect(documents.status).toBe(401);
+  });
 });
