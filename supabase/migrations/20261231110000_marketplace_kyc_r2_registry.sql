@@ -712,6 +712,7 @@ declare
   v_scan private.marketplace_storage_scans;
   v_config boolean;
   v_object_found boolean:=false;
+  v_byte_length bigint;
 begin
   if (auth.jwt()->>'role') is distinct from 'service_role' then
     raise exception 'Marketplace scanner/analysis service required' using errcode='42501';
@@ -719,24 +720,25 @@ begin
   select * into v_doc from public.kyc_documents where id=p_document_id;
   if not found then return jsonb_build_object('allowed',false,'reason','DOCUMENT_NOT_FOUND'); end if;
   if v_doc.storage_provider='cloudflare_r2' then
+    select r.byte_length into v_byte_length
+    from private.marketplace_kyc_r2_upload_objects r
+    where r.user_id=v_doc.user_id and r.object_key=v_doc.storage_path
+      and r.document_id=v_doc.id and r.status='linked' and r.etag=p_version
+      and r.sha256 is not null;
     if p_object_id is distinct from v_doc.id
       or v_doc.storage_bucket is distinct from 'riverbanc-marketplace-documents-primary'
       or v_doc.storage_version is distinct from p_version
       or v_doc.storage_etag is distinct from p_version
-      or not exists(
-        select 1 from private.marketplace_kyc_r2_upload_objects r
-        where r.user_id=v_doc.user_id and r.object_key=v_doc.storage_path
-          and r.document_id=v_doc.id and r.status='linked' and r.etag=p_version
-      ) then
+      or v_byte_length is null or v_byte_length not between 1 and 5242880 then
       return jsonb_build_object('allowed',false,'reason','SOURCE_VERSION_MISMATCH');
     end if;
     v_object_found:=true;
-  elsif v_doc.storage_provider='supabase' then
-    if not exists(
-      select 1 from storage.objects o
-      where o.id=p_object_id and o.bucket_id='kyc-documents'
-        and o.name=v_doc.storage_path and o.version=p_version
-    ) then
+  elsif coalesce(v_doc.storage_provider,'supabase')='supabase' then
+    select coalesce((o.metadata->>'size')::bigint,0) into v_byte_length
+    from storage.objects o
+    where o.id=p_object_id and o.bucket_id='kyc-documents'
+      and o.name=v_doc.storage_path and o.version=p_version;
+    if v_byte_length is null or v_byte_length not between 1 and 5242880 then
       return jsonb_build_object('allowed',false,'reason','SOURCE_VERSION_MISMATCH');
     end if;
     v_object_found:=true;
@@ -748,21 +750,29 @@ begin
   from private.marketplace_storage_scan_config where singleton;
   select * into v_scan from private.marketplace_storage_scans where object_id=p_object_id;
   if not found then
-    return jsonb_build_object('allowed',coalesce(not v_config,false),'reason','SCAN_MISSING','verdict',null);
+    return jsonb_build_object('allowed',coalesce(not v_config,false),'reason','SCAN_MISSING',
+      'verdict',null,'byte_length',v_byte_length);
   end if;
   if v_scan.object_version is distinct from p_version then
-    return jsonb_build_object('allowed',false,'reason','SCAN_VERSION_STALE','verdict',v_scan.verdict);
+    return jsonb_build_object('allowed',false,'reason','SCAN_VERSION_STALE','verdict',v_scan.verdict,
+      'byte_length',v_byte_length);
+  end if;
+  if v_scan.verdict<>'clean' or v_scan.sha256 is null
+    or v_scan.definitions_at<clock_timestamp()-interval '48 hours'
+    or v_scan.definitions_at>clock_timestamp()+interval '5 minutes' then
+    return jsonb_build_object('allowed',false,'reason','SCAN_NOT_CLEAN_OR_STALE',
+      'verdict',v_scan.verdict,'byte_length',v_byte_length,
+      'sha256',v_scan.sha256,'scanned_at',v_scan.scanned_at,
+      'engine_version',v_scan.engine_version);
   end if;
   return jsonb_build_object(
-    'allowed',v_scan.verdict='clean',
-    'reason',case when v_scan.verdict='clean' then null else 'SCAN_NOT_CLEAN' end,
-    'verdict',v_scan.verdict,
-    'sha256',v_scan.sha256,
-    'scanned_at',v_scan.scanned_at,
-    'engine_version',v_scan.engine_version
+    'allowed',true,'reason',null,'verdict',v_scan.verdict,
+    'sha256',v_scan.sha256,'byte_length',v_byte_length,
+    'scanned_at',v_scan.scanned_at,'engine_version',v_scan.engine_version
   );
 end;
 $function$;
+
 revoke all on function public.marketplace_kyc_document_scan_evidence(uuid,uuid,text) from public,anon,authenticated;
 grant execute on function public.marketplace_kyc_document_scan_evidence(uuid,uuid,text) to service_role;
 
