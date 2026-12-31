@@ -97,12 +97,13 @@ async function marketplaceRoute(request,env,url,corsHeaders){
    if(!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(document_id||"")||!marketplaceValidKey(owner_id,storage_path)||typeof version!=="string"||!version||version.length>128)return json({error:"INVALID_DOCUMENT_REFERENCE"},400,corsHeaders);
    const authorized=await marketplaceRegistry(env,{action:url.pathname==="/marketplace/verify"?"authorize-verify":"authorize-read",document_id,owner_id,storage_path,version});
    if(authorized?.authorized!==true)return json({error:"DOCUMENT_NOT_AUTHORIZED"},404,corsHeaders);
+   if(!/^[0-9a-f]{64}$/.test(authorized.sha256||"")||!Number.isSafeInteger(authorized.byte_length)||authorized.byte_length<1||authorized.byte_length>12*1024*1024)return json({error:"REGISTRY_INTEGRITY_METADATA_INVALID"},409,corsHeaders);
    const object=await env.MOBILE_DOCUMENTS.get(storage_path);
    if(!object||object.etag!==version||object.customMetadata?.owner_id!==owner_id||object.customMetadata?.storage_path!==storage_path)return json({error:"SOURCE_CHANGED"},409,corsHeaders);
    const bytes=new Uint8Array(await object.arrayBuffer());
-   if(!bytes.length||bytes.length>12*1024*1024||bytes.length!==object.size)return json({error:"INVALID_SOURCE_SIZE"},409,corsHeaders);
+   if(!bytes.length||bytes.length>12*1024*1024||bytes.length!==object.size||bytes.length!==authorized.byte_length)return json({error:"INVALID_SOURCE_SIZE"},409,corsHeaders);
    const digest=await marketplaceSha256(bytes);
-   if(digest!==object.customMetadata?.sha256)return json({error:"SOURCE_INTEGRITY_FAILED"},409,corsHeaders);
+   if(digest!==object.customMetadata?.sha256||digest!==authorized.sha256)return json({error:"SOURCE_INTEGRITY_FAILED"},409,corsHeaders);
    const latest=await env.MOBILE_DOCUMENTS.head(storage_path);
    if(!latest||latest.etag!==version)return json({error:"SOURCE_CHANGED"},409,corsHeaders);
    if(url.pathname==="/marketplace/verify")return json({document_id,version,sha256:digest,byte_length:bytes.length,verified:true},200,corsHeaders);
