@@ -1,0 +1,249 @@
+import { createClient } from "@supabase/supabase-js";
+import { createHash } from "node:crypto";
+import { pathToFileURL } from "node:url";
+
+const EXPECTED_INVENTORY = 31;
+const R2_BUCKET = "riverbanc-marketplace-documents-primary";
+const SOURCE_BUCKET = "kyc-documents";
+const MAX_BYTES = 5 * 1024 * 1024;
+const ALLOWED_TYPES = new Set(["application/pdf", "image/jpeg", "image/png"]);
+const KYC_COLUMNS = [
+  "id", "user_id", "document_type", "document_side", "storage_path", "pay_period",
+  "ocr_period", "ocr_confidence", "validation_status", "rejection_reason",
+  "created_at", "updated_at", "uploaded_by", "intake_source", "storage_provider",
+  "storage_bucket", "storage_version", "storage_etag"
+];
+
+function sha256(bytes) {
+  return createHash("sha256").update(bytes).digest("hex");
+}
+function contentTypeFor(blob, path) {
+  const ext = path.split(".").at(-1)?.toLowerCase();
+  const byExt = ext === "pdf" ? "application/pdf"
+    : ext === "png" ? "image/png"
+    : ["jpg", "jpeg"].includes(ext) ? "image/jpeg" : null;
+  if (!byExt) throw new Error("UNSUPPORTED_SOURCE_EXTENSION");
+  if (blob.type && ALLOWED_TYPES.has(blob.type) && blob.type !== byExt) {
+    throw new Error("SOURCE_CONTENT_TYPE_MISMATCH");
+  }
+  return blob.type && ALLOWED_TYPES.has(blob.type) ? blob.type : byExt;
+}
+function validOwnerPath(row) {
+  if (!row?.user_id || !row?.storage_path?.startsWith(row.user_id + "/")) return false;
+  const name = row.storage_path.slice(row.storage_path.lastIndexOf("/") + 1);
+  return /^[a-z0-9-]+-[0-9]{13}\.(pdf|png|jpe?g)$/.test(name);
+}
+export function selectRegisteredDocuments(rows) {
+  if (!Array.isArray(rows) || rows.length !== EXPECTED_INVENTORY) {
+    throw new Error("REGISTERED_KYC_INVENTORY_MUST_EQUAL_31");
+  }
+  const allowedStatuses = new Set(["PENDING", "VALID", "REJECTED", "REVIEW"]);
+  for (const row of rows) {
+    if (!validOwnerPath(row) || !allowedStatuses.has(row.validation_status)) {
+      throw new Error("REGISTERED_KYC_INVENTORY_INVALID");
+    }
+    if (!["supabase", "cloudflare_r2"].includes(row.storage_provider)) {
+      throw new Error("REGISTERED_KYC_PROVIDER_INVALID");
+    }
+    if (row.storage_provider === "cloudflare_r2" &&
+        (row.storage_bucket !== R2_BUCKET || !row.storage_version ||
+         row.storage_etag !== row.storage_version)) {
+      throw new Error("REGISTERED_R2_METADATA_INVALID");
+    }
+  }
+  return rows.filter((row) => row.storage_provider === "supabase");
+}
+export function assertBusinessMetadataUnchanged(before, after) {
+  const fields = [
+    "id", "user_id", "document_type", "document_side", "storage_path", "pay_period",
+    "ocr_period", "ocr_confidence", "validation_status", "rejection_reason",
+    "created_at", "uploaded_by", "intake_source"
+  ];
+  for (const field of fields) {
+    if ((before[field] ?? null) !== (after[field] ?? null)) {
+      throw new Error("KYC_METADATA_CHANGED_" + field.toUpperCase());
+    }
+  }
+}
+export function verifyR2Receipt(receipt, row, digest, size) {
+  if (!receipt || receipt.verified !== true || receipt.document_id !== row.id ||
+      receipt.version !== row.storage_version || receipt.sha256 !== digest ||
+      receipt.byte_length !== size) {
+    throw new Error("R2_READBACK_VERIFICATION_FAILED");
+  }
+  return true;
+}
+function jsonHeaders(token) {
+  return { authorization: "Bearer " + token, "content-type": "application/json", "cache-control": "no-store" };
+}
+async function readSource(admin, row) {
+  const { data, error } = await admin.storage.from(SOURCE_BUCKET).download(row.storage_path);
+  if (error || !data) throw new Error("SOURCE_OBJECT_MISSING");
+  if (data.size < 1 || data.size > MAX_BYTES) throw new Error("SOURCE_SIZE_OUT_OF_RANGE");
+  const bytes = new Uint8Array(await data.arrayBuffer());
+  if (bytes.byteLength !== data.size) throw new Error("SOURCE_READ_LENGTH_MISMATCH");
+  return { bytes, digest: sha256(bytes), size: bytes.byteLength, contentType: contentTypeFor(data, row.storage_path) };
+}
+async function gatewayRequest(url, token, path, body) {
+  const response = await fetch(new URL(path, url), {
+    method: "POST",
+    headers: jsonHeaders(token),
+    body: JSON.stringify(body),
+    signal: AbortSignal.timeout(30000),
+    redirect: "error",
+    cache: "no-store"
+  });
+  if (!response.ok) throw new Error("GATEWAY_" + response.status);
+  return response.json();
+}
+async function uploadToR2(row, source, gatewayUrl, token) {
+  const body = Buffer.from(source.bytes).toString("base64");
+  return gatewayRequest(gatewayUrl, token, "/marketplace/upload", {
+    owner_id: row.user_id,
+    document_id: row.id,
+    migration: true,
+    document_type: row.document_type,
+    document_side: row.document_side ?? null,
+    pay_period: row.pay_period ?? null,
+    content_type: source.contentType,
+    storage_path: row.storage_path,
+    bytes_base64: body
+  });
+}
+async function verifyR2(row, gatewayUrl, token) {
+  return gatewayRequest(gatewayUrl, token, "/marketplace/verify", {
+    document_id: row.id,
+    owner_id: row.user_id,
+    storage_path: row.storage_path,
+    version: row.storage_version
+  });
+}
+function assertR2Row(before, after, source) {
+  if (after.storage_provider !== "cloudflare_r2" || after.storage_bucket !== R2_BUCKET ||
+      !after.storage_version || after.storage_etag !== after.storage_version) {
+    throw new Error("R2_DATABASE_POINTER_INVALID");
+  }
+  assertBusinessMetadataUnchanged(before, after);
+  if (source.digest !== sha256(source.bytes) || source.size !== source.bytes.byteLength) {
+    throw new Error("SOURCE_HASH_INVALID");
+  }
+}
+async function run() {
+  const execute = process.argv.includes("--execute");
+  const verifyOnly = process.argv.includes("--verify-only");
+  const url = process.env.SUPABASE_URL;
+  const key = process.env.SUPABASE_SERVICE_ROLE_KEY;
+  if (url !== "https://zdpeaxkormwjrgllwalq.supabase.co" || !key) {
+    throw new Error("EXPECTED_PRODUCTION_SUPABASE_CONFIGURATION_REQUIRED");
+  }
+  const gatewayUrl = process.env.MARKETPLACE_KYC_GATEWAY_URL ?? "";
+  const token = process.env.MARKETPLACE_KYC_SERVICE_TOKEN ?? "";
+  if ((execute || verifyOnly) && (!gatewayUrl.startsWith("https://") || token.length < 43)) {
+    throw new Error("PRIVATE_R2_GATEWAY_CONFIGURATION_REQUIRED");
+  }
+  const admin = createClient(url, key, { auth: { persistSession: false, autoRefreshToken: false } });
+  const { data: rows, error } = await admin.from("kyc_documents")
+    .select(KYC_COLUMNS.join(","))
+    .order("created_at", { ascending: true })
+    .limit(100);
+  if (error || !Array.isArray(rows)) throw new Error("REGISTERED_KYC_INVENTORY_UNAVAILABLE");
+  const pending = selectRegisteredDocuments(rows);
+  const report = [];
+  for (const row of rows) {
+    const entry = {
+      document_id: row.id,
+      document_type: row.document_type,
+      validation_status: row.validation_status,
+      initial_provider: row.storage_provider,
+      final_provider: row.storage_provider,
+      source_present: false,
+      destination_verified: false,
+      sha256: null,
+      byte_length: null,
+      outcome: "pending",
+      error_code: null
+    };
+    try {
+      const source = await readSource(admin, row);
+      entry.source_present = true;
+      entry.sha256 = source.digest;
+      entry.byte_length = source.size;
+      if (row.storage_provider === "supabase") {
+        if (!execute) {
+          entry.outcome = "dry_run_ready";
+          report.push(entry);
+          continue;
+        }
+        const receipt = await uploadToR2(row, source, gatewayUrl, token);
+        if (receipt.path !== row.storage_path || receipt.storage_provider !== "cloudflare_r2" ||
+            receipt.storage_bucket !== R2_BUCKET || !receipt.storage_version ||
+            receipt.storage_etag !== receipt.storage_version || receipt.sha256 !== source.digest ||
+            receipt.size !== source.size) {
+          throw new Error("R2_UPLOAD_RECEIPT_MISMATCH");
+        }
+        const secondSource = await readSource(admin, row);
+        if (secondSource.digest !== source.digest || secondSource.size !== source.size) {
+          throw new Error("SOURCE_CHANGED_DURING_MIGRATION");
+        }
+        const verified = await gatewayRequest(gatewayUrl, token, "/marketplace/verify", {
+          document_id: row.id, owner_id: row.user_id,
+          storage_path: row.storage_path, version: receipt.storage_version
+        });
+        if (verified.verified !== true || verified.sha256 !== source.digest ||
+            verified.byte_length !== source.size || verified.version !== receipt.storage_version) {
+          throw new Error("R2_READBACK_VERIFICATION_FAILED");
+        }
+        const { data: committed, error: commitError } = await admin.rpc("marketplace_kyc_r2_commit_migration", {
+          p_document_id: row.id,
+          p_user_id: row.user_id,
+          p_storage_path: row.storage_path,
+          p_sha256: source.digest,
+          p_byte_length: source.size,
+          p_etag: receipt.storage_version
+        });
+        if (commitError || committed !== true) throw new Error("DATABASE_POINTER_COMMIT_FAILED");
+      }
+      const { data: refreshed, error: rereadError } = await admin.from("kyc_documents")
+        .select(KYC_COLUMNS.join(",")).eq("id", row.id).single();
+      if (rereadError || !refreshed) throw new Error("DATABASE_POINTER_READBACK_FAILED");
+      assertR2Row(row, refreshed, source);
+      const destination = await verifyR2(refreshed, gatewayUrl, token);
+      verifyR2Receipt(destination, refreshed, source.digest, source.size);
+      const original = await readSource(admin, row);
+      if (original.digest !== source.digest || original.size !== source.size) {
+        throw new Error("SUPABASE_ORIGINAL_RETENTION_CHECK_FAILED");
+      }
+      entry.final_provider = refreshed.storage_provider;
+      entry.destination_verified = true;
+      entry.outcome = "verified";
+    } catch (error) {
+      entry.outcome = "failed";
+      entry.error_code = error instanceof Error && /^[A-Z0-9_]+$/.test(error.message)
+        ? error.message : "MIGRATION_ITEM_FAILED";
+    }
+    report.push(entry);
+  }
+  const summary = {
+    mode: execute ? "execute" : verifyOnly ? "verify-only" : "dry-run",
+    registered_records: rows.length,
+    supabase_records_at_start: pending.length,
+    verified: report.filter((entry) => entry.outcome === "verified").length,
+    dry_run_ready: report.filter((entry) => entry.outcome === "dry_run_ready").length,
+    failed: report.filter((entry) => entry.outcome === "failed").length,
+    originals_retained: report.filter((entry) => entry.source_present).length,
+    unreferenced_objects_selected: 0,
+    records: report
+  };
+  process.stdout.write(JSON.stringify(summary, null, 2) + "\n");
+  if (summary.failed > 0) process.exitCode = 1;
+  if (!execute && !verifyOnly) {
+    process.stdout.write("No objects were uploaded or database references changed.\n");
+  }
+}
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  run().catch((error) => {
+    const code = error instanceof Error && /^[A-Z0-9_]+$/.test(error.message) ? error.message : "MIGRATION_PREFLIGHT_FAILED";
+    console.error(code);
+    process.exitCode = 1;
+  });
+}
