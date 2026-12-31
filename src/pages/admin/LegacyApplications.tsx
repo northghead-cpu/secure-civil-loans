@@ -73,7 +73,7 @@ const UsersApplications = () => {
   const [applications, setApplications] = useState<Application[]>([]);
   const [selected, setSelected] = useState<Application | null>(null);
   const [loadingApps, setLoadingApps] = useState(true);
-  const [documents, setDocuments] = useState<{ name: string; path: string }[]>(
+  const [documents, setDocuments] = useState<{ id?: string; name: string; path: string }[]>(
     [],
   );
   const [salaryForm, setSalaryForm] = useState({
