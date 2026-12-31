@@ -80,6 +80,21 @@ try {
     FOR EACH ROW EXECUTE FUNCTION public.preserved_test_trigger();
   `);
 
+  await db.exec("BEGIN");
+  await assert.rejects(
+    db.query(
+      "INSERT INTO public.loan_applications (id, user_id, requested_amount) VALUES ($1, $2, $3)",
+      [
+        "11111111-1111-4111-8111-111111111111",
+        "22222222-2222-4222-8222-222222222222",
+        5000,
+      ],
+    ),
+    /record "result" has no field "credit_score"/,
+    "the fixture must reproduce the production record-field mismatch before remediation",
+  );
+  await db.exec("ROLLBACK");
+
   await db.exec(
     await read("supabase/migrations/20261231070500_remove_legacy_loan_underwriting_trigger.sql"),
   );
@@ -124,7 +139,7 @@ try {
   assert.equal(saved.status, "pending");
 
   console.log(
-    "PASS: assisted application insert no longer invokes the stale underwriting trigger; audit trigger is preserved",
+    "PASS: the legacy trigger fails before remediation; the migration removes it, preserves all other application triggers, and allows the insert",
   );
 } finally {
   await db.close();
