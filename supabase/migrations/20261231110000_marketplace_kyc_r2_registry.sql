@@ -83,6 +83,9 @@ begin
   if p_user_id is null or p_object_key is null
     or not private.marketplace_kyc_r2_path_valid(p_user_id,p_document_type,p_document_side,p_object_key)
     or p_content_type not in ('application/pdf','image/jpeg','image/png')
+    or (right(lower(p_object_key),4)='.pdf' and p_content_type<>'application/pdf')
+    or (right(lower(p_object_key),4)='.png' and p_content_type<>'image/png')
+    or (right(lower(p_object_key),4) in ('.jpg','.jpeg') and p_content_type<>'image/jpeg')
     or p_byte_length is null or p_byte_length not between 1 and 5242880
     or p_sha256 is null or p_sha256 !~ '^[0-9a-f]{64}$'
     or (p_document_type='PAYSLIP' and p_pay_period is not null and p_pay_period<>date_trunc('month',p_pay_period)::date)
