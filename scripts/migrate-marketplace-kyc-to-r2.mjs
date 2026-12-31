@@ -95,12 +95,39 @@ function jsonHeaders(token) {
   return { authorization: "Bearer " + token, "content-type": "application/json", "cache-control": "no-store" };
 }
 async function readSource(admin, row) {
+  const slash = row.storage_path.lastIndexOf("/");
+  const folder = row.storage_path.slice(0, slash);
+  const name = row.storage_path.slice(slash + 1);
+  if (!folder || !name || !row.storage_path.startsWith(row.user_id + "/")) {
+    throw new Error("SOURCE_PATH_INVALID");
+  }
+  const listed = await admin.storage.from(SOURCE_BUCKET).list(folder, { limit: 1000 });
+  if (listed.error || !Array.isArray(listed.data)) throw new Error("SOURCE_OBJECT_MISSING");
+  const object = listed.data.find((item) => item.name === name);
+  if (!object?.id) throw new Error("SOURCE_OBJECT_MISSING");
+  const before = await admin.rpc("marketplace_security_source_object", { p_id: object.id });
+  if (before.error || before.data?.id !== object.id || before.data?.bucket_id !== SOURCE_BUCKET
+    || before.data?.name !== row.storage_path || typeof before.data?.version !== "string"
+    || !before.data.version) throw new Error("SOURCE_VERSION_UNAVAILABLE");
   const { data, error } = await admin.storage.from(SOURCE_BUCKET).download(row.storage_path);
   if (error || !data) throw new Error("SOURCE_OBJECT_MISSING");
   if (data.size < 1 || data.size > MAX_BYTES) throw new Error("SOURCE_SIZE_OUT_OF_RANGE");
   const bytes = new Uint8Array(await data.arrayBuffer());
   if (bytes.byteLength !== data.size) throw new Error("SOURCE_READ_LENGTH_MISMATCH");
-  return { bytes, digest: sha256(bytes), size: bytes.byteLength, contentType: contentTypeFor(data, row.storage_path) };
+  const after = await admin.rpc("marketplace_security_source_object", { p_id: object.id });
+  if (after.error || after.data?.id !== object.id || after.data?.bucket_id !== SOURCE_BUCKET
+    || after.data?.name !== row.storage_path || after.data?.version !== before.data.version) {
+    bytes.fill(0);
+    throw new Error("SOURCE_CHANGED_DURING_READ");
+  }
+  return {
+    bytes,
+    digest: sha256(bytes),
+    size: bytes.byteLength,
+    contentType: contentTypeFor(data, row.storage_path),
+    sourceObjectId: object.id,
+    sourceVersion: before.data.version,
+  };
 }
 async function gatewayRequest(url, token, path, body) {
   const response = await fetch(new URL(path, url), {
@@ -219,7 +246,9 @@ async function run() {
           throw new Error("R2_UPLOAD_RECEIPT_MISMATCH");
         }
         const secondSource = await readSource(admin, row);
-        if (secondSource.digest !== source.digest || secondSource.size !== source.size) {
+        if (secondSource.digest !== source.digest || secondSource.size !== source.size
+          || secondSource.sourceObjectId !== source.sourceObjectId
+          || secondSource.sourceVersion !== source.sourceVersion) {
           throw new Error("SOURCE_CHANGED_DURING_MIGRATION");
         }
         const verified = await gatewayRequest(gatewayUrl, token, "/marketplace/verify", {
@@ -282,7 +311,9 @@ async function run() {
       const destination = await verifyR2(refreshed, gatewayUrl, token);
       verifyR2Receipt(destination, refreshed, source.digest, source.size);
       const original = await readSource(admin, row);
-      if (original.digest !== source.digest || original.size !== source.size) {
+      if (original.digest !== source.digest || original.size !== source.size
+        || original.sourceObjectId !== source.sourceObjectId
+        || original.sourceVersion !== source.sourceVersion) {
         throw new Error("SUPABASE_ORIGINAL_RETENTION_CHECK_FAILED");
       }
       entry.final_provider = refreshed.storage_provider;
