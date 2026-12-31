@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { seal, unseal, digest, publicKeyId } from "./envelope.mjs";
-const BUCKETS = new Set(["kyc-documents", "payslips", "payment-receipts"]);
+const BUCKETS = new Set(["kyc-documents", "payslips", "payment-receipts", "riverbanc-marketplace-documents-primary"]);
 export async function runBackup({
   source,
   destination,

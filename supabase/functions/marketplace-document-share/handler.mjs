@@ -108,13 +108,19 @@ export function makeDocumentShare({
           seenDocuments.add(document.document_id);
           seenObjects.add(document.id);
 
-          const bytes = await read(document.path);
+          if (!["supabase","cloudflare_r2"].includes(document.storage_provider || "supabase")
+            || (document.storage_provider === "cloudflare_r2"
+              && document.storage_bucket !== "riverbanc-marketplace-documents-primary")
+            || (document.storage_provider !== "cloudflare_r2"
+              && (document.storage_bucket ?? "kyc-documents") !== "kyc-documents")
+            || document.owner_id !== ownerPrefix) return fail(409, "DOCUMENT_SOURCE_INVALID");
+          const bytes = await read(document);
           if (!(bytes instanceof Uint8Array) || bytes.byteLength !== document.size)
             return fail(409, "DOCUMENT_BYTES_CHANGED");
           totalBytes += bytes.byteLength;
           if (totalBytes > 20971520) return fail(413, "DOCUMENT_PACKAGE_TOO_LARGE");
           const digest = sha(bytes);
-          if (document.sha256 && document.sha256 !== digest)
+          if (!document.sha256 || document.sha256 !== digest)
             return fail(409, "DOCUMENT_HASH_MISMATCH");
 
           items.push({
@@ -126,6 +132,9 @@ export function makeDocumentShare({
             document_side: document.side ?? null,
             pay_period: document.period,
             size_bytes: document.size,
+            storage_provider: document.storage_provider || "supabase",
+            storage_bucket: document.storage_bucket || "kyc-documents",
+            owner_id: document.owner_id,
           });
         }
 

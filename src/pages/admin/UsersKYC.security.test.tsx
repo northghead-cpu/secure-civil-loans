@@ -5,7 +5,8 @@ const mocks=vi.hoisted(()=>({read:vi.fn(),rpc:vi.fn(),download:vi.fn(),parse:vi.
 vi.mock("@/hooks/useRBAC",()=>({useRBAC:()=>({hasRole:(r:string)=>r==="compliance_team",permissions:{canEditProfiles:false,canUploadDocuments:false}})}));
 vi.mock("@/lib/readAllRows",()=>({readAllRows:mocks.read}));
 vi.mock("@/integrations/supabase/untyped",()=>({untypedDb:{rpc:mocks.rpc}}));
-vi.mock("@/integrations/supabase/client",()=>({supabase:{storage:{from:()=>({download:mocks.download})}}}));
+vi.mock("@/integrations/supabase/client",()=>({supabase:{functions:{invoke:vi.fn()}}}));
+vi.mock("@/lib/privateStorageDocuments",()=>({downloadPrivateKycDocument:mocks.download,openPrivateStorageDocument:vi.fn()}));
 vi.mock("@/services/payrollParsingService",()=>({parsePayslip:mocks.parse}));
 beforeEach(()=>{vi.clearAllMocks();mocks.read.mockReset();mocks.download.mockReset();mocks.parse.mockReset();mocks.rpc.mockReset();mocks.rpc.mockResolvedValue({data:{state:"not_started"},error:null});});
 vi.mock("sonner",()=>({toast:{error:vi.fn(),success:vi.fn()}}));
@@ -20,18 +21,18 @@ it("sends the displayed revision and discards the stale review after server reje
 });
 it("shows consistency warnings from authorized evidence without making a decision",async()=>{
  mocks.read.mockResolvedValueOnce([{user_id:"borrower",full_name:"Kalaba Mwansa",nrc_number:"987654/32/1",kyc_status:"IN_REVIEW",kyc_submitted_at:"2026-11-01",kyc_review_revision:"revision-a"}]).mockResolvedValueOnce([{id:"pay-a",document_type:"PAYSLIP",storage_path:"borrower/test.png",pay_period:"2026-10-01",validation_status:"PENDING"}]);
- mocks.download.mockResolvedValue({data:new Blob(["synthetic"],{type:"image/png"}),error:null});
+ mocks.download.mockResolvedValue(new Blob(["synthetic"],{type:"image/png"}));
  mocks.parse.mockResolvedValue({layout:"smart_zambia_reference",success:true,full_name:"KALABA MWANSA",nrc_number:"987654/32/1",pay_period:"October 2026",review_flags:[{code:"TOTALS_MISMATCH",message:"Gross earnings minus deductions does not match net pay."}]});
  render(<UsersKYC/>);fireEvent.click(await screen.findByRole("button",{name:"Review evidence"}));
- fireEvent.click(await screen.findByRole("button",{name:"Check payslip consistency"}));
+ fireEvent.click(await screen.findByRole("button",{name:"Run OCR / consistency analysis"}));
  await screen.findByText("Gross earnings minus deductions does not match net pay.");
- expect(mocks.download).toHaveBeenCalledWith("borrower/test.png",{}, {cache:"no-store"});expect(mocks.rpc.mock.calls.every(([name]) => name === "get_financial_analysis_preview")).toBe(true);
+ expect(mocks.download).toHaveBeenCalledWith("pay-a");expect(mocks.rpc.mock.calls.every(([name]) => ["get_financial_analysis_preview", "get_payslip_forensics"].includes(name as string))).toBe(true);
 });
 it("reports denied evidence access without calling OCR or approving KYC",async()=>{
  mocks.read.mockResolvedValueOnce([{user_id:"borrower",kyc_status:"IN_REVIEW",kyc_submitted_at:"2026-11-01",kyc_review_revision:"revision-a"}]).mockResolvedValueOnce([{id:"pay-a",document_type:"PAYSLIP",storage_path:"borrower/test.png",pay_period:"2026-10-01",validation_status:"PENDING"}]);
- mocks.download.mockResolvedValue({data:null,error:{message:"access denied"}});
+ mocks.download.mockRejectedValue(new Error("Document access is unavailable. Check your session or contact an administrator."));
  render(<UsersKYC/>);fireEvent.click(await screen.findByRole("button",{name:"Review evidence"}));
- fireEvent.click(await screen.findByRole("button",{name:"Check payslip consistency"}));
- await screen.findByText("The check could not complete. Review the original evidence or retry.");
- expect(mocks.parse).not.toHaveBeenCalled();expect(mocks.rpc.mock.calls.every(([name]) => name === "get_financial_analysis_preview")).toBe(true);
+ fireEvent.click(await screen.findByRole("button",{name:"Run OCR / consistency analysis"}));
+ await screen.findByText("Document access is unavailable. Check your session or contact an administrator.");
+ expect(mocks.parse).not.toHaveBeenCalled();expect(mocks.rpc.mock.calls.every(([name]) => ["get_financial_analysis_preview", "get_payslip_forensics"].includes(name as string))).toBe(true);
 });
