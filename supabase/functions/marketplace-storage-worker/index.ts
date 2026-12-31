@@ -1,26 +1,23 @@
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.50.0";
 import { makeHandler } from "./handler.mjs";
+import { createWorkerRpc } from "./worker-rpc.mjs";
 import { readR2KycDocument } from "../_shared/marketplace-r2.ts";
+
 const url = Deno.env.get("SUPABASE_URL")!;
-if (url !== "https://zdpeaxkormwjrgllwalq.supabase.co")
+if (url !== "https://zdpeaxkormwjrgllwalq.supabase.co") {
   throw new Error("MARKETPLACE_PROJECT_REQUIRED");
-const admin = createClient(url, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!, {
-    auth: { persistSession: false, autoRefreshToken: false },
-    global: { fetch: (input, init) => fetch(input, { ...init, cache: "no-store" }) },
-});
-async function rpc(name: string, args: Record<string, unknown>) {
-  const { data, error } = await admin.rpc(name, args);
-  if (error) throw Error("WORKER_RPC_FAILED");
-  return data;
 }
+const admin = createClient(url, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!, {
+  auth: { persistSession: false, autoRefreshToken: false },
+  global: { fetch: (input, init) => fetch(input, { ...init, cache: "no-store" }) },
+});
+const rpc = createWorkerRpc(admin);
+
 Deno.serve(
   makeHandler({
     token: Deno.env.get("MARKETPLACE_KYC_WORKER_TOKEN"),
     page: (after: string | null, before: string) =>
-      rpc("marketplace_security_source_page", {
-        p_after: after,
-        p_before: before,
-      }),
+      rpc("marketplace_security_source_page", { p_after: after, p_before: before }),
     object: (id: string) =>
       rpc("marketplace_security_source_object", { p_id: id }),
     async read(item: {
