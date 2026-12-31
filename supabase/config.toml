@@ -47,3 +47,11 @@ verify_jwt = false
 [functions.marketplace-document-share]
 # Server-to-server HMAC authentication is enforced by the function itself.
 verify_jwt = false
+
+[functions.marketplace-kyc-r2-registry]
+# This route authenticates only with its dedicated server-to-server shared secret.
+verify_jwt = false
+
+[functions.marketplace-kyc-document-read]
+# This route requires the caller's Supabase user JWT and RLS-scoped document lookup.
+verify_jwt = true
