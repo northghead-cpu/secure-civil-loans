@@ -112,8 +112,19 @@ const UsersApplications = () => {
       return;
     }
     if (files) {
+      const registered = await supabase.from("kyc_documents")
+        .select("id,storage_path")
+        .eq("user_id", app.user_id);
+      if (registered.error) {
+        toast.error("Failed to load registered document references");
+        return;
+      }
+      const documentIds = new Map((registered.data ?? []).map((row) => [row.storage_path, row.id]));
       setDocuments(files.filter((f) => isValidKycFileName(f.name))
-        .map((f) => ({ name: f.name, path: `${app.user_id}/${f.name}` })));
+        .map((f) => {
+          const path = `${app.user_id}/${f.name}`;
+          return { id: documentIds.get(path), name: f.name, path };
+        }));
     }
   };
   const updateApplication = async (
@@ -233,7 +244,7 @@ const UsersApplications = () => {
                         key={doc.name}
                         type="button"
                         onClick={() => {
-                          void openPrivateStorageDocument("kyc-documents", doc.path)
+                          void openPrivateStorageDocument("kyc-documents", doc.path, "view", "Riverbanc_KYC_document", doc.id)
                             .catch(() => toast.error("Document access is unavailable. Check your session and retry."));
                         }}
                         className="flex items-center gap-3 p-3 rounded-lg border border-border hover:bg-muted/50 transition-colors"
