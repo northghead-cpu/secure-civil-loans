@@ -22,21 +22,30 @@ Deno.serve(makeKycDocumentReadHandler({
   return data;
  },
  async scan(document:any){
-  const objectId=document.storage_provider==="cloudflare_r2"?document.id:null;
-  if(!objectId){
-   const {data,error}=await admin.rpc("marketplace_security_source_page",{p_after:null,p_before:new Date().toISOString()});
-   if(error||!Array.isArray(data))return{allowed:false};
-   const match=data.find((item:any)=>item.bucket_id==="kyc-documents"&&item.name===document.storage_path);
-   if(!match)return{allowed:false};
-   const check=await admin.rpc("marketplace_kyc_document_scan_evidence",{
-    p_document_id:document.id,p_object_id:match.id,p_version:match.version
-   });
-   return check.error?{allowed:false}:check.data;
-  }
-  const {data,error}=await admin.rpc("marketplace_kyc_document_scan_evidence",{
-   p_document_id:document.id,p_object_id:objectId,p_version:document.storage_version
+  let objectId:string;
+  let version:string;
+  if(document.storage_provider==="cloudflare_r2"){
+   objectId=document.id;
+   version=document.storage_version;
+  }else if(!document.storage_provider||document.storage_provider==="supabase"){
+   const slash=document.storage_path.lastIndexOf("/");
+   const folder=document.storage_path.slice(0,slash);
+   const name=document.storage_path.slice(slash+1);
+   if(!folder||!name)return{allowed:false};
+   const listed=await admin.storage.from("kyc-documents").list(folder,{limit:1000});
+   if(listed.error||!Array.isArray(listed.data))return{allowed:false};
+   const found=listed.data.find((item:any)=>item.name===name);
+   if(!found?.id)return{allowed:false};
+   const current=await admin.rpc("marketplace_security_source_object",{p_id:found.id});
+   if(current.error||current.data?.id!==found.id||current.data?.name!==document.storage_path
+     ||current.data?.bucket_id!=="kyc-documents"||typeof current.data?.version!=="string")return{allowed:false};
+   objectId=found.id;
+   version=current.data.version;
+  }else return{allowed:false};
+  const check=await admin.rpc("marketplace_kyc_document_scan_evidence",{
+   p_document_id:document.id,p_object_id:objectId,p_version:version
   });
-  return error?{allowed:false}:data;
+  return check.error?{allowed:false}:check.data;
  },
  async readSupabase(token:string,document:any){
   const client=createClient(url,publishable,{
