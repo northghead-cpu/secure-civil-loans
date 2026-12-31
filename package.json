@@ -5,7 +5,7 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "prebuild": "npm run test:admin-underwriting && npm test",
+    "prebuild": "npm run test:admin-underwriting && npm test && npm run lint && npx tsc -b",
     "build": "vite build && node scripts/check-csp.mjs",
     "build:dev": "vite build --mode development",
     "lint": "eslint .",
