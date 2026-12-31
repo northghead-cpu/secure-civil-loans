@@ -54,6 +54,30 @@ export function selectRegisteredDocuments(rows) {
   }
   return rows.filter((row) => row.storage_provider === "supabase");
 }
+export function classifyMigrationRow(row, verifyOnly = false) {
+  if (!row || !["supabase", "cloudflare_r2"].includes(row.storage_provider)) {
+    throw new Error("REGISTERED_KYC_PROVIDER_INVALID");
+  }
+  if (row.storage_provider === "cloudflare_r2") {
+    if (row.storage_bucket !== R2_BUCKET || !row.storage_version
+      || row.storage_etag !== row.storage_version) {
+      throw new Error("REGISTERED_R2_METADATA_INVALID");
+    }
+    return verifyOnly ? "verify_r2" : "already_r2";
+  }
+  return "migrate_supabase";
+}
+
+export function verifyR2PointerReceipt(receipt, row) {
+  if (!receipt || receipt.verified !== true || receipt.version !== row.storage_version
+    || !/^[0-9a-f]{64}$/.test(receipt.sha256 || "")
+    || !Number.isSafeInteger(receipt.byte_length)
+    || receipt.byte_length < 1 || receipt.byte_length > MAX_BYTES) {
+    throw new Error("R2_READBACK_VERIFICATION_FAILED");
+  }
+  return { sha256: receipt.sha256, byteLength: receipt.byte_length };
+}
+
 export function assertBusinessMetadataUnchanged(before, after) {
   const fields = [
     "id", "user_id", "document_type", "document_side", "storage_path", "pay_period",
