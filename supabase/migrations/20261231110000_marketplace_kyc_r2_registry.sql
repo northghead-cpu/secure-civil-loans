@@ -1098,6 +1098,63 @@ $function$;
 revoke all on function public.marketplace_kyc_r2_scan_ready(uuid,uuid,text,text,bigint,text) from public,anon,authenticated;
 grant execute on function public.marketplace_kyc_r2_scan_ready(uuid,uuid,text,text,bigint,text) to service_role;
 
+create or replace function private.enqueue_financial_analysis_after_clean_scan()
+returns trigger
+language plpgsql security definer set search_path=''
+as $function$
+declare v_user_id uuid;
+begin
+  if new.verdict is distinct from 'clean' then return new; end if;
+
+  select d.user_id into v_user_id
+  from public.kyc_documents d
+  left join storage.objects o
+    on o.bucket_id='kyc-documents' and o.name=d.storage_path
+  left join private.marketplace_kyc_r2_upload_objects r
+    on r.user_id=d.user_id and r.object_key=d.storage_path and r.document_id=d.id
+  where d.document_type in ('PAYSLIP','BANK_STATEMENT')
+    and d.validation_status in ('VALID','PENDING')
+    and (
+      (coalesce(d.storage_provider,'supabase')='supabase'
+        and o.id=new.object_id and o.version=new.object_version
+        and new.object_version=o.version)
+      or
+      (d.storage_provider='cloudflare_r2'
+        and d.id=new.object_id
+        and d.storage_bucket='riverbanc-marketplace-documents-primary'
+        and d.storage_version=new.object_version and d.storage_etag=new.object_version
+        and r.status='linked' and r.etag=new.object_version
+        and r.sha256=new.sha256)
+    )
+  limit 1;
+
+  if v_user_id is null then return new; end if;
+
+  if current_setting('riverbanc.marketplace_kyc_r2_migration',true)='on' then
+    return new;
+  end if;
+
+  insert into private.financial_analysis_jobs(user_id)
+  values(v_user_id)
+  on conflict(user_id) do update
+  set generation=private.financial_analysis_jobs.generation+1,
+      state='pending',
+      requested_at=clock_timestamp(),
+      next_attempt_at=clock_timestamp(),
+      last_error=null,
+      lease_token=null;
+
+  return new;
+end;
+$function$;
+
+revoke all on function private.enqueue_financial_analysis_after_clean_scan() from public,anon,authenticated,service_role;
+drop trigger if exists financial_analysis_clean_scan_ready on private.marketplace_storage_scans;
+create trigger financial_analysis_clean_scan_ready
+after insert or update of verdict,object_version
+on private.marketplace_storage_scans
+for each row execute function private.enqueue_financial_analysis_after_clean_scan();
+
 create or replace function private.payslip_forensics_current_source(
   p_document_id uuid,p_storage_path text
 ) returns jsonb
