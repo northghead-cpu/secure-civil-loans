@@ -42,10 +42,17 @@ const captureSourceMetadata = async (
     if (error || !Array.isArray(data)) throw Error("DOCUMENT_METADATA_UNAVAILABLE");
     for (const item of expected) {
       const object = data.find((candidate) => candidate.name === item.name);
-      if (!object?.id || !object.updated_at) throw Error("DOCUMENT_METADATA_UNAVAILABLE");
+      if (!object?.id) throw Error("DOCUMENT_METADATA_UNAVAILABLE");
+      const sourceObject = await db.rpc("marketplace_security_source_object", { p_id: object.id });
+      if (sourceObject.error || sourceObject.data?.id !== object.id
+        || sourceObject.data?.bucket_id !== "kyc-documents"
+        || sourceObject.data?.name !== documentPathFor(folder, item.name)
+        || typeof sourceObject.data?.version !== "string" || !sourceObject.data.version) {
+        throw Error("DOCUMENT_METADATA_UNAVAILABLE");
+      }
       byId.set(item.id, {
         storage_object_id: object.id,
-        storage_object_version: object.updated_at,
+        storage_object_version: sourceObject.data.version,
         storage_provider: "supabase",
         storage_bucket: "kyc-documents",
       });
