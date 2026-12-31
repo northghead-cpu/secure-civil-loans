@@ -215,6 +215,7 @@ async function run() {
       initial_provider: row.storage_provider,
       final_provider: row.storage_provider,
       source_present: false,
+      source_retention_verified: false,
       destination_verified: false,
       scan_verified: false,
       sha256: null,
@@ -223,79 +224,102 @@ async function run() {
       error_code: null
     };
     try {
+      if (row.storage_provider === "cloudflare_r2") {
+        if (!verifyOnly) {
+          entry.outcome = "r2_present_not_verified";
+          report.push(entry);
+          continue;
+        }
+        const destination = await gatewayRequest(gatewayUrl, token, "/marketplace/verify", {
+          document_id: row.id,
+          owner_id: row.user_id,
+          storage_path: row.storage_path,
+          version: row.storage_version
+        });
+        const { data: scanEvidence, error: scanError } = await admin.rpc("marketplace_kyc_document_scan_evidence", {
+          p_document_id: row.id,
+          p_object_id: row.id,
+          p_version: row.storage_version
+        });
+        if (scanError) throw new Error("R2_SCAN_EVIDENCE_UNAVAILABLE");
+        if (!destination || destination.verified !== true || destination.version !== row.storage_version
+          || !/^[0-9a-f]{64}$/.test(destination.sha256 || "")
+          || !Number.isSafeInteger(destination.byte_length)
+          || destination.byte_length < 1 || destination.byte_length > MAX_BYTES) {
+          throw new Error("R2_READBACK_VERIFICATION_FAILED");
+        }
+        assertCleanScanEvidence(scanEvidence, row, destination.sha256, destination.byte_length);
+        entry.sha256 = destination.sha256;
+        entry.byte_length = destination.byte_length;
+        entry.source_retention_verified = false;
+        entry.destination_verified = true;
+        entry.scan_verified = true;
+        entry.outcome = "verified_r2_pointer";
+        report.push(entry);
+        continue;
+      }
+
       const source = await readSource(admin, row);
       entry.source_present = true;
       entry.sha256 = source.digest;
       entry.byte_length = source.size;
-      if (row.storage_provider === "cloudflare_r2" && !execute && !verifyOnly) {
-        entry.outcome = "r2_present_not_verified";
+      if (!execute) {
+        entry.outcome = verifyOnly ? "not_migrated" : "dry_run_ready";
         report.push(entry);
         continue;
       }
-      if (row.storage_provider === "supabase") {
-        if (!execute) {
-          entry.outcome = verifyOnly ? "not_migrated" : "dry_run_ready";
-          report.push(entry);
-          continue;
-        }
-        const receipt = await uploadToR2(row, source, gatewayUrl, token);
-        if (receipt.path !== row.storage_path || receipt.storage_provider !== "cloudflare_r2" ||
-            receipt.storage_bucket !== R2_BUCKET || !receipt.storage_version ||
-            receipt.storage_etag !== receipt.storage_version || receipt.sha256 !== source.digest ||
-            receipt.size !== source.size) {
-          throw new Error("R2_UPLOAD_RECEIPT_MISMATCH");
-        }
-        const secondSource = await readSource(admin, row);
-        if (secondSource.digest !== source.digest || secondSource.size !== source.size
-          || secondSource.sourceObjectId !== source.sourceObjectId
-          || secondSource.sourceVersion !== source.sourceVersion) {
-          throw new Error("SOURCE_CHANGED_DURING_MIGRATION");
-        }
-        const verified = await gatewayRequest(gatewayUrl, token, "/marketplace/verify", {
-          document_id: row.id, owner_id: row.user_id,
-          storage_path: row.storage_path, version: receipt.storage_version
-        });
-        if (verified.verified !== true || verified.sha256 !== source.digest ||
-            verified.byte_length !== source.size || verified.version !== receipt.storage_version) {
-          throw new Error("R2_READBACK_VERIFICATION_FAILED");
-        }
-        const verdict = await scanner.scan(source.bytes);
-        if (verdict !== "clean") {
-          await scanSource.recordScan({
-            id: row.id,
-            bucket_id: R2_BUCKET,
-            name: row.storage_path,
-            version: receipt.storage_version,
-            metadata: { size: source.size, sha256: source.digest, owner_id: row.user_id }
-          }, source.digest, verdict, scanEngine);
-          throw new Error(verdict === "infected" ? "R2_MALWARE_INFECTED" : "R2_MALWARE_SCAN_ERROR");
-        }
-        await scanSource.recordScan({
-          id: row.id,
-          bucket_id: R2_BUCKET,
-          name: row.storage_path,
-          version: receipt.storage_version,
-          metadata: { size: source.size, sha256: source.digest, owner_id: row.user_id }
-        }, source.digest, verdict, scanEngine);
-        const { data: scanReady, error: scanReadyError } = await admin.rpc("marketplace_kyc_r2_scan_ready", {
-          p_document_id: row.id,
-          p_user_id: row.user_id,
-          p_storage_path: row.storage_path,
-          p_sha256: source.digest,
-          p_byte_length: source.size,
-          p_etag: receipt.storage_version
-        });
-        if (scanReadyError || scanReady !== true) throw new Error("R2_CLEAN_SCAN_NOT_ACCEPTED");
-        const { data: committed, error: commitError } = await admin.rpc("marketplace_kyc_r2_commit_migration", {
-          p_document_id: row.id,
-          p_user_id: row.user_id,
-          p_storage_path: row.storage_path,
-          p_sha256: source.digest,
-          p_byte_length: source.size,
-          p_etag: receipt.storage_version
-        });
-        if (commitError || committed !== true) throw new Error("DATABASE_POINTER_COMMIT_FAILED");
+
+      const receipt = await uploadToR2(row, source, gatewayUrl, token);
+      if (receipt.path !== row.storage_path || receipt.storage_provider !== "cloudflare_r2" ||
+          receipt.storage_bucket !== R2_BUCKET || !receipt.storage_version ||
+          receipt.storage_etag !== receipt.storage_version || receipt.sha256 !== source.digest ||
+          receipt.size !== source.size) {
+        throw new Error("R2_UPLOAD_RECEIPT_MISMATCH");
       }
+      const secondSource = await readSource(admin, row);
+      if (secondSource.digest !== source.digest || secondSource.size !== source.size
+        || secondSource.sourceObjectId !== source.sourceObjectId
+        || secondSource.sourceVersion !== source.sourceVersion) {
+        throw new Error("SOURCE_CHANGED_DURING_MIGRATION");
+      }
+      const verified = await gatewayRequest(gatewayUrl, token, "/marketplace/verify", {
+        document_id: row.id, owner_id: row.user_id,
+        storage_path: row.storage_path, version: receipt.storage_version
+      });
+      if (verified.verified !== true || verified.sha256 !== source.digest ||
+          verified.byte_length !== source.size || verified.version !== receipt.storage_version) {
+        throw new Error("R2_READBACK_VERIFICATION_FAILED");
+      }
+      const verdict = await scanner.scan(source.bytes);
+      await scanSource.recordScan({
+        id: row.id,
+        bucket_id: R2_BUCKET,
+        name: row.storage_path,
+        version: receipt.storage_version,
+        metadata: { size: source.size, sha256: source.digest, owner_id: row.user_id }
+      }, source.digest, verdict, scanEngine);
+      if (verdict !== "clean") {
+        throw new Error(verdict === "infected" ? "R2_MALWARE_INFECTED" : "R2_MALWARE_SCAN_ERROR");
+      }
+      const { data: scanReady, error: scanReadyError } = await admin.rpc("marketplace_kyc_r2_scan_ready", {
+        p_document_id: row.id,
+        p_user_id: row.user_id,
+        p_storage_path: row.storage_path,
+        p_sha256: source.digest,
+        p_byte_length: source.size,
+        p_etag: receipt.storage_version
+      });
+      if (scanReadyError || scanReady !== true) throw new Error("R2_CLEAN_SCAN_NOT_ACCEPTED");
+      const { data: committed, error: commitError } = await admin.rpc("marketplace_kyc_r2_commit_migration", {
+        p_document_id: row.id,
+        p_user_id: row.user_id,
+        p_storage_path: row.storage_path,
+        p_sha256: source.digest,
+        p_byte_length: source.size,
+        p_etag: receipt.storage_version
+      });
+      if (commitError || committed !== true) throw new Error("DATABASE_POINTER_COMMIT_FAILED");
+
       const { data: refreshed, error: rereadError } = await admin.from("kyc_documents")
         .select(KYC_COLUMNS.join(",")).eq("id", row.id).single();
       if (rereadError || !refreshed) throw new Error("DATABASE_POINTER_READBACK_FAILED");
@@ -316,6 +340,7 @@ async function run() {
         || original.sourceVersion !== source.sourceVersion) {
         throw new Error("SUPABASE_ORIGINAL_RETENTION_CHECK_FAILED");
       }
+      entry.source_retention_verified = true;
       entry.final_provider = refreshed.storage_provider;
       entry.destination_verified = true;
       entry.outcome = "verified";
@@ -335,7 +360,8 @@ async function run() {
     failed: report.filter((entry) => entry.outcome === "failed").length,
     not_migrated: report.filter((entry) => entry.outcome === "not_migrated").length,
     r2_present_not_verified: report.filter((entry) => entry.outcome === "r2_present_not_verified").length,
-    originals_retained: report.filter((entry) => entry.source_present).length,
+    source_objects_read: report.filter((entry) => entry.source_present).length,
+    source_retention_verified: report.filter((entry) => entry.source_retention_verified).length,
     unreferenced_objects_selected: 0,
     records: report
   };
