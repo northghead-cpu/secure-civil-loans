@@ -46,7 +46,7 @@ export function sourceFromEnv(env = process.env, request = fetch) {
       (await call({ action: "page", after, before })).json(),
     async read(item) {
       if (
-        !["kyc-documents", "payslips", "payment-receipts"].includes(
+        !["kyc-documents", "payslips", "payment-receipts", "riverbanc-marketplace-documents-primary"].includes(
           item.bucket_id,
         ) ||
         typeof item.name !== "string" ||
