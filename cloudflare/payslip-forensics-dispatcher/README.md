@@ -8,9 +8,8 @@ engine; Cloudflare Free only signs a small dispatch request.
 ## Free-plan fit
 
 - One Cron Trigger every 15 minutes (96 invocations/day).
-- The existing financial-analysis dispatcher is a separate Worker with its own
-  one-minute Cron Trigger (1,440 invocations/day).
-- Both are comfortably below the Workers Free allowance of 100,000 requests/day.
+- The existing financial-analysis dispatcher is a separate Worker. Cloudflare currently reports no Cron schedules or Worker secrets configured for it; this forensic change does not enable or alter that separate workflow.
+- The forensic Worker itself would make 96 scheduled invocations/day once activated, below the Workers Free allowance of 100,000 requests/day.
 - The Worker performs a small HMAC operation and one outbound HTTPS request. It
   must remain below the 10 ms CPU limit; all document processing stays off Worker.
 - No Cloudflare Queue is added. Supabase already has a durable, leased database
