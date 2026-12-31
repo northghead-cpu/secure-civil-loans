@@ -37,7 +37,7 @@ Base: main
 ## Verification status
 - SQL static structure review before the latest trigger/MIME additions: 88 statements, 29 unique function definitions, no duplicate function definitions, balanced dollar-function delimiters, and no malformed statement starts. The latest additions still require the same recheck. This is not a PostgreSQL execution test.
 - Repository tests/build/lint/typecheck have not run in this session because a local repository checkout/runtime is not available through the current GitHub connector.
-- No Edge Function secrets have been configured. No Worker deployment or Supabase migration has been applied.
+- No Edge Function secrets have been configured. No new Worker deployment or Supabase migration has been applied by this work; the pre-existing gateway Worker remains deployed.
 - No document has been copied to R2, scanned, or migrated.
 - Do not mark implementation complete or unlock production deployment until Task 6 and the production end-to-end gate pass.
 
@@ -72,7 +72,7 @@ Base: main
 
 ### Production state unchanged
 - No Supabase migration was applied; the proposed R2 migration remains absent from production history.
-- No Edge Function or Cloudflare Worker was deployed; no service token/secrets were provisioned.
+- No new Edge Function or Cloudflare Worker was deployed by this work. The pre-existing `riverbanc-mobile-document-gateway` Worker remains deployed and bound to the EU R2 bucket; Cloudflare's secret-binding list is empty.
 - No KYC document was copied, scanned, deleted or migrated. The 31 registered records remain Supabase-backed, and the 105 unreferenced Supabase objects remain untouched.
 - The financial-analysis cron was not enabled or otherwise modified.
 - Production rollout remains blocked until all branch CI, SQL execution against a non-production database, secret/deployment configuration, authenticated Worker/Edge Function integration tests and the 31-object dry-run verification are complete.
@@ -105,7 +105,7 @@ Base: main
 
 ### Production boundary remains unchanged
 - No production migration applied; no registry table created.
-- No Edge Function or Cloudflare Worker deployed; no secrets/service token provisioned.
+- No new Edge Function or Cloudflare Worker was deployed by this work. The pre-existing `riverbanc-mobile-document-gateway` Worker remains deployed and bound to the EU R2 bucket; Cloudflare's secret-binding list is empty.
 - No KYC documents copied, scanned, deleted or migrated.
 - No KYC pointer or validation state changed.
 - Financial-analysis cron remains unchanged.
