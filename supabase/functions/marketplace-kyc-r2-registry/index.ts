@@ -106,7 +106,11 @@ async function runAction(db: SupabaseClient, body: Record<string, unknown>) {
       p_object_key: key,
       p_version: version,
     });
-    return { status: 200, body: { authorized: !error && data === true } };
+    return { status: 200, body: {
+      authorized: !error && data?.authorized === true,
+      sha256: !error ? data?.sha256 ?? null : null,
+      byte_length: !error ? data?.byte_length ?? null : null
+    } };
   }
   if (action === "authorize-verify") {
     const documentId = uuid(body.document_id);
@@ -120,7 +124,11 @@ async function runAction(db: SupabaseClient, body: Record<string, unknown>) {
       p_object_key: key,
       p_version: version,
     });
-    return { status: 200, body: { authorized: !error && data === true } };
+    return { status: 200, body: {
+      authorized: !error && data?.authorized === true,
+      sha256: !error ? data?.sha256 ?? null : null,
+      byte_length: !error ? data?.byte_length ?? null : null
+    } };
   }
   if (action === "authorize-orphan-delete") {
     const owner = uuid(body.owner_id);
