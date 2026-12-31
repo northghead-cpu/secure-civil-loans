@@ -1,5 +1,6 @@
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.50.0";
 import { makeHandler } from "./handler.mjs";
+import { readR2KycDocument } from "../_shared/marketplace-r2.ts";
 const url = Deno.env.get("SUPABASE_URL")!;
 if (url !== "https://zdpeaxkormwjrgllwalq.supabase.co")
   throw new Error("MARKETPLACE_PROJECT_REQUIRED");
@@ -22,18 +23,39 @@ Deno.serve(
       }),
     object: (id: string) =>
       rpc("marketplace_security_source_object", { p_id: id }),
-    async read(item: { bucket_id: string; name: string }) {
-      if (
-        !["kyc-documents", "payslips", "payment-receipts"].includes(
-          item.bucket_id,
-        )
-      )
+    async read(item: {
+      id: string;
+      bucket_id: string;
+      name: string;
+      version: string;
+      metadata?: Record<string, unknown>;
+    }) {
+      if (item.bucket_id === "riverbanc-marketplace-documents-primary") {
+        const gatewayUrl = Deno.env.get("MARKETPLACE_KYC_GATEWAY_URL") ?? "";
+        const serviceToken = Deno.env.get("MARKETPLACE_KYC_SERVICE_TOKEN") ?? "";
+        const ownerId = typeof item.metadata?.owner_id === "string" ? item.metadata.owner_id : "";
+        if (!gatewayUrl || !serviceToken || !ownerId || !item.version) {
+          throw Error("R2_SOURCE_UNAVAILABLE");
+        }
+        const result = await readR2KycDocument({
+          gatewayUrl,
+          serviceToken,
+          documentId: item.id,
+          ownerId,
+          storagePath: item.name,
+          version: item.version,
+          maxBytes: 10 * 1024 * 1024,
+          expectedSha256: typeof item.metadata?.sha256 === "string" ? item.metadata.sha256 : null,
+        });
+        return result.bytes;
+      }
+      if (!["kyc-documents", "payslips", "payment-receipts"].includes(item.bucket_id)) {
         throw Error("BUCKET_DENIED");
-      const { data, error } = await admin.storage
-        .from(item.bucket_id)
-      .download(item.name);
-      if (error || !data || data.size > 10 * 1024 * 1024)
+      }
+      const { data, error } = await admin.storage.from(item.bucket_id).download(item.name);
+      if (error || !data || data.size > 10 * 1024 * 1024) {
         throw Error("SOURCE_UNAVAILABLE");
+      }
       return new Uint8Array(await data.arrayBuffer());
     },
     record: (body: {
