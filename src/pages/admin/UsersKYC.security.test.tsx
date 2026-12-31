@@ -25,13 +25,13 @@ it("shows consistency warnings from authorized evidence without making a decisio
  render(<UsersKYC/>);fireEvent.click(await screen.findByRole("button",{name:"Review evidence"}));
  fireEvent.click(await screen.findByRole("button",{name:"Run OCR / consistency analysis"}));
  await screen.findByText("Gross earnings minus deductions does not match net pay.");
- expect(mocks.download).toHaveBeenCalledWith("borrower/test.png",{}, {cache:"no-store"});expect(mocks.rpc.mock.calls.every(([name]) => name === "get_financial_analysis_preview")).toBe(true);
+ expect(mocks.download).toHaveBeenCalledWith("borrower/test.png",{}, {cache:"no-store"});expect(mocks.rpc.mock.calls.every(([name]) => ["get_financial_analysis_preview", "get_payslip_forensics"].includes(name as string))).toBe(true);
 });
 it("reports denied evidence access without calling OCR or approving KYC",async()=>{
  mocks.read.mockResolvedValueOnce([{user_id:"borrower",kyc_status:"IN_REVIEW",kyc_submitted_at:"2026-11-01",kyc_review_revision:"revision-a"}]).mockResolvedValueOnce([{id:"pay-a",document_type:"PAYSLIP",storage_path:"borrower/test.png",pay_period:"2026-10-01",validation_status:"PENDING"}]);
  mocks.download.mockResolvedValue({data:null,error:{message:"access denied"}});
  render(<UsersKYC/>);fireEvent.click(await screen.findByRole("button",{name:"Review evidence"}));
  fireEvent.click(await screen.findByRole("button",{name:"Run OCR / consistency analysis"}));
- await screen.findByText("The check could not complete. Review the original evidence or retry.");
- expect(mocks.parse).not.toHaveBeenCalled();expect(mocks.rpc.mock.calls.every(([name]) => name === "get_financial_analysis_preview")).toBe(true);
+ await screen.findByText("Evidence could not be downloaded or exceeds the 5 MB analysis limit.");
+ expect(mocks.parse).not.toHaveBeenCalled();expect(mocks.rpc.mock.calls.every(([name]) => ["get_financial_analysis_preview", "get_payslip_forensics"].includes(name as string))).toBe(true);
 });
