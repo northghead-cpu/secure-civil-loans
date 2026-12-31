@@ -713,6 +713,7 @@ declare
   v_config boolean;
   v_object_found boolean:=false;
   v_byte_length bigint;
+  v_registered_sha text;
 begin
   if (auth.jwt()->>'role') is distinct from 'service_role' then
     raise exception 'Marketplace scanner/analysis service required' using errcode='42501';
@@ -720,7 +721,7 @@ begin
   select * into v_doc from public.kyc_documents where id=p_document_id;
   if not found then return jsonb_build_object('allowed',false,'reason','DOCUMENT_NOT_FOUND'); end if;
   if v_doc.storage_provider='cloudflare_r2' then
-    select r.byte_length into v_byte_length
+    select r.byte_length,r.sha256 into v_byte_length,v_registered_sha
     from private.marketplace_kyc_r2_upload_objects r
     where r.user_id=v_doc.user_id and r.object_key=v_doc.storage_path
       and r.document_id=v_doc.id and r.status='linked' and r.etag=p_version
@@ -758,6 +759,7 @@ begin
       'byte_length',v_byte_length);
   end if;
   if v_scan.verdict<>'clean' or v_scan.sha256 is null
+    or (v_doc.storage_provider='cloudflare_r2' and v_scan.sha256 is distinct from v_registered_sha)
     or v_scan.definitions_at<clock_timestamp()-interval '48 hours'
     or v_scan.definitions_at>clock_timestamp()+interval '5 minutes' then
     return jsonb_build_object('allowed',false,'reason','SCAN_NOT_CLEAN_OR_STALE',
