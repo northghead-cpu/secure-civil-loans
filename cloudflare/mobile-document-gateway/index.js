@@ -14,7 +14,7 @@ async function marketplaceRegistry(env,body){
  if(!token||token.length<43||token.length>128)throw Error("REGISTRY_NOT_CONFIGURED");
  const response=await fetch(env.SUPABASE_URL+"/functions/v1/marketplace-kyc-r2-registry",{
   method:"POST",
-  headers:{"Content-Type":"application/json","Cache-Control":"no-store","x-marketplace-token":token},
+  headers:{"Content-Type":"application/json","Cache-Control":"no-store","apikey":env.SUPABASE_PUBLISHABLE_KEY,"x-marketplace-token":token},
   body:JSON.stringify(body),
   redirect:"error",
   signal:AbortSignal.timeout(12000)
