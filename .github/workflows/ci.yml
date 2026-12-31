@@ -30,6 +30,8 @@ jobs:
         run: bun run test:document-share-grants
       - name: Marketplace KYC source authorization migration checks
         run: bun run test:kyc-release-source
+      - name: Admin-assisted application underwriting trigger regression
+        run: node scripts/test-admin-assisted-application-underwriting.mjs
       - run: bun run vitest run
       - name: Payslip scanner identity and verdict restrictions
         run: node --test supabase/functions/payslip-forensics-worker/policy.test.mjs
