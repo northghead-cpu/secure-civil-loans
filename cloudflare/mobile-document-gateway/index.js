@@ -95,7 +95,7 @@ async function marketplaceRoute(request,env,url,corsHeaders){
   if(url.pathname==="/marketplace/read"||url.pathname==="/marketplace/verify"){
    const {document_id,owner_id,storage_path,version}=body;
    if(!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(document_id||"")||!marketplaceValidKey(owner_id,storage_path)||typeof version!=="string"||!version||version.length>128)return json({error:"INVALID_DOCUMENT_REFERENCE"},400,corsHeaders);
-   const authorized=await marketplaceRegistry(env,{action:"authorize-read",document_id,owner_id,storage_path,version});
+   const authorized=await marketplaceRegistry(env,{action:url.pathname==="/marketplace/verify"?"authorize-verify":"authorize-read",document_id,owner_id,storage_path,version});
    if(authorized?.authorized!==true)return json({error:"DOCUMENT_NOT_AUTHORIZED"},404,corsHeaders);
    const object=await env.MOBILE_DOCUMENTS.get(storage_path);
    if(!object||object.etag!==version||object.customMetadata?.owner_id!==owner_id||object.customMetadata?.storage_path!==storage_path)return json({error:"SOURCE_CHANGED"},409,corsHeaders);
