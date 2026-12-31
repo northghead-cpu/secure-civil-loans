@@ -214,8 +214,9 @@ async function run() {
   const admin = createClient(url, key, { auth: { persistSession: false, autoRefreshToken: false } });
   const { data: rows, error } = await admin.from("kyc_documents")
     .select(KYC_COLUMNS.join(","))
+    .not("storage_path", "is", null)
     .order("created_at", { ascending: true })
-    .limit(100);
+    .limit(EXPECTED_INVENTORY + 1);
   if (error || !Array.isArray(rows)) throw new Error("REGISTERED_KYC_INVENTORY_UNAVAILABLE");
   const pending = selectRegisteredDocuments(rows);
   let scanner = null;
@@ -248,7 +249,8 @@ async function run() {
       error_code: null
     };
     try {
-      if (row.storage_provider === "cloudflare_r2") {
+      const migrationAction = classifyMigrationRow(row, verifyOnly);
+      if (migrationAction === "verify_r2" || migrationAction === "already_r2") {
         if (!verifyOnly) {
           entry.outcome = "r2_present_not_verified";
           report.push(entry);
@@ -266,15 +268,10 @@ async function run() {
           p_version: row.storage_version
         });
         if (scanError) throw new Error("R2_SCAN_EVIDENCE_UNAVAILABLE");
-        if (!destination || destination.verified !== true || destination.version !== row.storage_version
-          || !/^[0-9a-f]{64}$/.test(destination.sha256 || "")
-          || !Number.isSafeInteger(destination.byte_length)
-          || destination.byte_length < 1 || destination.byte_length > MAX_BYTES) {
-          throw new Error("R2_READBACK_VERIFICATION_FAILED");
-        }
-        assertCleanScanEvidence(scanEvidence, row, destination.sha256, destination.byte_length);
+        const verifiedReceipt = verifyR2PointerReceipt(destination, row);
+        assertCleanScanEvidence(scanEvidence, row, verifiedReceipt.sha256, verifiedReceipt.byteLength);
         entry.sha256 = destination.sha256;
-        entry.byte_length = destination.byte_length;
+        entry.byte_length = verifiedReceipt.byteLength;
         entry.source_retention_verified = false;
         entry.destination_verified = true;
         entry.scan_verified = true;
