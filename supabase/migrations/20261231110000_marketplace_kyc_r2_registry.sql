@@ -1378,3 +1378,53 @@ grant execute on function public.marketplace_kyc_document_scan_allows_read(uuid,
 revoke all on function private.marketplace_kyc_r2_path_valid(uuid,text,text,text) from public,anon,authenticated;
 grant execute on function private.marketplace_kyc_r2_path_valid(uuid,text,text,text) to service_role;
 grant execute on function private.kyc_document_storage_object_exists(uuid,text) to service_role;
+
+
+-- Expose only the three scanner operations needed by the service-role Edge Function.
+-- The underlying implementation and data access remain in the private schema.
+create or replace function public.marketplace_storage_worker_source_page(
+  p_after uuid,p_before timestamptz
+) returns jsonb
+language plpgsql security invoker set search_path=''
+as $function$
+begin
+  if (auth.jwt()->>'role') is distinct from 'service_role' then
+    raise exception 'Storage worker required' using errcode='42501';
+  end if;
+  return private.marketplace_security_source_page(p_after,p_before);
+end;
+$function$;
+
+create or replace function public.marketplace_storage_worker_source_object(p_id uuid)
+returns jsonb
+language plpgsql security invoker set search_path=''
+as $function$
+begin
+  if (auth.jwt()->>'role') is distinct from 'service_role' then
+    raise exception 'Storage worker required' using errcode='42501';
+  end if;
+  return private.marketplace_security_source_object(p_id);
+end;
+$function$;
+
+create or replace function public.marketplace_storage_worker_record_scan(
+  p_id uuid,p_version text,p_sha256 text,p_verdict text,p_engine text,p_definitions_at timestamptz
+) returns void
+language plpgsql security invoker set search_path=''
+as $function$
+begin
+  if (auth.jwt()->>'role') is distinct from 'service_role' then
+    raise exception 'Storage worker required' using errcode='42501';
+  end if;
+  perform private.record_marketplace_storage_scan(
+    p_id,p_version,p_sha256,p_verdict,p_engine,p_definitions_at
+  );
+end;
+$function$;
+
+revoke all on function public.marketplace_storage_worker_source_page(uuid,timestamptz) from public,anon,authenticated;
+revoke all on function public.marketplace_storage_worker_source_object(uuid) from public,anon,authenticated;
+revoke all on function public.marketplace_storage_worker_record_scan(uuid,text,text,text,text,timestamptz) from public,anon,authenticated;
+grant execute on function public.marketplace_storage_worker_source_page(uuid,timestamptz) to service_role;
+grant execute on function public.marketplace_storage_worker_source_object(uuid) to service_role;
+grant execute on function public.marketplace_storage_worker_record_scan(uuid,text,text,text,text,timestamptz) to service_role;
