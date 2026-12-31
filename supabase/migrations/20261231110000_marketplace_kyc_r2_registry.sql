@@ -19,7 +19,7 @@ create table if not exists private.marketplace_kyc_r2_upload_objects (
   linked_at timestamptz,
   unique(user_id,object_key),
   check ((document_type='NRC' and document_side in ('FRONT','BACK')) or (document_type<>'NRC' and document_side is null)),
-  check ((document_type='PAYSLIP' and pay_period is not null) or (document_type<>'PAYSLIP' and pay_period is null))
+  check ((document_type='PAYSLIP' and (pay_period is null or pay_period=date_trunc('month',pay_period)::date)) or (document_type<>'PAYSLIP' and pay_period is null))
 );
 
 alter table private.marketplace_kyc_r2_upload_objects enable row level security;
@@ -41,8 +41,1324 @@ create or replace function private.marketplace_kyc_r2_path_valid(
 language sql immutable set search_path=''
 as $function$
   select case p_document_type
-    when 'NRC' then p_document_side in ('FRONT','BACK')
-      and p_object_key ~ ('^'||p_user_id::text||'/'||case p_document_side when 'FRONT' then 'nrc-front' else 'nrc-back' end||'-[0-9]{13}\\.(pdf|png|jpe?g)$')
+    when 'NRC' then ((p_document_side='FRONT' and p_object_key ~ ('^'||p_user_id::text||'/nrc-front-[0-9]{13}\\.(pdf|png|jpe?g)
+    when 'GOV_ID' then p_document_side is null and p_object_key ~ ('^'||p_user_id::text||'/gov-id-[0-9]{13}\\.(pdf|png|jpe?g)$')
+    when 'PAYSLIP' then p_document_side is null and p_object_key ~ ('^'||p_user_id::text||'/payslip-[0-9]{13}\\.(pdf|png|jpe?g)$')
+    when 'INTRODUCTORY_LETTER' then p_document_side is null and p_object_key ~ ('^'||p_user_id::text||'/introductory-letter-[0-9]{13}\\.(pdf|png|jpe?g)$')
+    when 'BANK_STATEMENT' then p_document_side is null and p_object_key ~ ('^'||p_user_id::text||'/bank-statement-[0-9]{13}\\.(pdf|png|jpe?g)$')
+    else false end;
+$function$;
+
+create or replace function private.kyc_document_storage_object_exists(p_user_id uuid,p_object_key text)
+returns boolean
+language sql stable security definer set search_path=''
+as $function$
+  select exists(
+    select 1 from storage.objects o
+    where o.bucket_id='kyc-documents' and o.name=p_object_key
+  ) or exists(
+    select 1 from private.marketplace_kyc_r2_upload_objects r
+    where r.user_id=p_user_id and r.object_key=p_object_key
+      and r.status in ('uploaded','linked') and r.etag is not null
+  );
+$function$;
+revoke all on function private.kyc_document_storage_object_exists(uuid,text) from public,anon,authenticated;
+
+create or replace function public.marketplace_kyc_r2_reserve_upload(
+  p_user_id uuid,p_object_key text,p_document_type text,p_document_side text,
+  p_pay_period date,p_content_type text,p_byte_length bigint,p_sha256 text,
+  p_document_id uuid default null,p_migration boolean default false
+) returns boolean
+language plpgsql security definer set search_path=''
+as $function$
+declare v_doc public.kyc_documents;
+begin
+  if (auth.jwt()->>'role') is distinct from 'service_role' then
+    raise exception 'Marketplace KYC registry service required' using errcode='42501';
+  end if;
+  if p_user_id is null or p_object_key is null
+    or not private.marketplace_kyc_r2_path_valid(p_user_id,p_document_type,p_document_side,p_object_key)
+    or p_content_type not in ('application/pdf','image/jpeg','image/png')
+    or p_byte_length is null or p_byte_length not between 1 and 5242880
+    or p_sha256 is null or p_sha256 !~ '^[0-9a-f]{64}$'
+    or (p_document_type='PAYSLIP' and p_pay_period is not null and p_pay_period<>date_trunc('month',p_pay_period)::date)
+    or (p_document_type<>'PAYSLIP' and p_pay_period is not null) then
+    raise exception 'Invalid marketplace KYC upload metadata' using errcode='22023';
+  end if;
+  if not exists(select 1 from auth.users u where u.id=p_user_id) then
+    raise exception 'KYC document owner does not exist' using errcode='23503';
+  end if;
+  if p_migration then
+    if p_document_id is null then raise exception 'Migration document identity required' using errcode='22023'; end if;
+    select * into v_doc from public.kyc_documents d
+      where d.id=p_document_id and d.user_id=p_user_id and d.storage_path=p_object_key
+        and d.document_type=p_document_type and d.storage_provider='supabase'
+        and (d.pay_period is not distinct from p_pay_period)
+      for update;
+    if not found then raise exception 'Migration source no longer matches the registered KYC document' using errcode='40001'; end if;
+  else
+    if p_document_id is not null then raise exception 'Document IDs are accepted only for controlled migration' using errcode='22023'; end if;
+    if exists(select 1 from public.kyc_documents d where d.storage_path=p_object_key) then
+      raise exception 'KYC storage path is already registered' using errcode='23505';
+    end if;
+  end if;
+  insert into private.marketplace_kyc_r2_upload_objects(
+    user_id,object_key,document_type,document_side,pay_period,content_type,byte_length,sha256,
+    status,document_id
+  ) values (
+    p_user_id,p_object_key,p_document_type,p_document_side,p_pay_period,p_content_type,p_byte_length,p_sha256,
+    'reserved',p_document_id
+  )
+  on conflict(user_id,object_key) do update set
+    document_type=excluded.document_type,document_side=excluded.document_side,
+    pay_period=excluded.pay_period,content_type=excluded.content_type,
+    byte_length=excluded.byte_length,sha256=excluded.sha256,
+    status='reserved',document_id=coalesce(private.marketplace_kyc_r2_upload_objects.document_id,excluded.document_id),
+    etag=null,uploaded_at=null
+  where private.marketplace_kyc_r2_upload_objects.status<>'linked'
+    and private.marketplace_kyc_r2_upload_objects.sha256=excluded.sha256
+    and private.marketplace_kyc_r2_upload_objects.byte_length=excluded.byte_length
+    and private.marketplace_kyc_r2_upload_objects.document_id is not distinct from excluded.document_id;
+  if not found then raise exception 'KYC R2 path is already reserved for different content' using errcode='23505'; end if;
+  return true;
+end;
+$function$;
+
+create or replace function public.marketplace_kyc_r2_register_upload(
+  p_user_id uuid,p_object_key text,p_content_type text,p_byte_length bigint,p_sha256 text,p_etag text
+) returns boolean
+language plpgsql security definer set search_path=''
+as $function$
+begin
+  if (auth.jwt()->>'role') is distinct from 'service_role' then
+    raise exception 'Marketplace KYC registry service required' using errcode='42501';
+  end if;
+  if p_etag is null or length(p_etag)<1 or length(p_etag)>128 then
+    raise exception 'Invalid R2 object version' using errcode='22023';
+  end if;
+  update private.marketplace_kyc_r2_upload_objects
+  set etag=p_etag,status='uploaded',uploaded_at=coalesce(uploaded_at,clock_timestamp())
+  where user_id=p_user_id and object_key=p_object_key
+    and content_type=p_content_type and byte_length=p_byte_length and sha256=p_sha256
+    and status in ('reserved','uploaded')
+    and (etag is null or etag=p_etag);
+  if not found then raise exception 'KYC R2 upload reservation mismatch' using errcode='40001'; end if;
+  return true;
+end;
+$function$;
+
+create or replace function public.marketplace_kyc_r2_authorize_read(
+  p_document_id uuid,p_user_id uuid,p_object_key text,p_version text
+) returns boolean
+language sql stable security definer set search_path=''
+as $function$
+  select (auth.jwt()->>'role')='service_role' and exists(
+    select 1 from public.kyc_documents d
+    join private.marketplace_kyc_r2_upload_objects r
+      on r.user_id=d.user_id and r.object_key=d.storage_path and r.document_id=d.id
+    where d.id=p_document_id and d.user_id=p_user_id
+      and d.storage_provider='cloudflare_r2'
+      and d.storage_bucket='riverbanc-marketplace-documents-primary'
+      and d.storage_path=p_object_key
+      and d.storage_version=p_version and d.storage_etag=p_version
+      and r.status='linked' and r.etag=p_version
+  );
+$function$;
+
+create or replace function public.marketplace_kyc_r2_authorize_orphan_delete(
+  p_user_id uuid,p_object_key text
+) returns table(authorized boolean,is_linked boolean)
+language sql stable security definer set search_path=''
+as $function$
+  select
+    (auth.jwt()->>'role')='service_role'
+      and r.status='uploaded' and r.document_id is null
+      and not exists(select 1 from public.kyc_documents d where d.user_id=p_user_id and d.storage_path=p_object_key),
+    exists(select 1 from public.kyc_documents d where d.user_id=p_user_id and d.storage_path=p_object_key)
+  from private.marketplace_kyc_r2_upload_objects r
+  where r.user_id=p_user_id and r.object_key=p_object_key;
+$function$;
+
+create or replace function public.marketplace_kyc_r2_cancel_upload(p_user_id uuid,p_object_key text)
+returns boolean
+language plpgsql security definer set search_path=''
+as $function$
+begin
+  if (auth.jwt()->>'role') is distinct from 'service_role' then
+    raise exception 'Marketplace KYC registry service required' using errcode='42501';
+  end if;
+  if exists(select 1 from public.kyc_documents d where d.user_id=p_user_id and d.storage_path=p_object_key) then
+    raise exception 'Registered KYC objects cannot be cancelled' using errcode='42501';
+  end if;
+  delete from private.marketplace_kyc_r2_upload_objects
+    where user_id=p_user_id and object_key=p_object_key and status in ('reserved','uploaded') and document_id is null;
+  return found;
+end;
+$function$;
+
+create or replace function public.marketplace_kyc_r2_commit_migration(
+  p_document_id uuid,p_user_id uuid,p_storage_path text,p_sha256 text,p_byte_length bigint,p_etag text
+) returns boolean
+language plpgsql security definer set search_path=''
+as $function$
+declare v_doc public.kyc_documents;
+begin
+  if (auth.jwt()->>'role') is distinct from 'service_role' then
+    raise exception 'Marketplace KYC migration service required' using errcode='42501';
+  end if;
+  perform set_config('riverbanc.marketplace_kyc_r2_migration','on',true);
+  select * into v_doc from public.kyc_documents d
+    where d.id=p_document_id and d.user_id=p_user_id and d.storage_path=p_storage_path
+      and d.storage_provider='supabase'
+    for update;
+  if not found then
+    return exists(select 1 from public.kyc_documents d where d.id=p_document_id
+      and d.storage_provider='cloudflare_r2' and d.storage_version=p_etag and d.storage_etag=p_etag);
+  end if;
+  if not exists(select 1 from private.marketplace_kyc_r2_upload_objects r
+    where r.user_id=p_user_id and r.object_key=p_storage_path and r.document_id=p_document_id
+      and r.status='uploaded' and r.etag=p_etag and r.sha256=p_sha256 and r.byte_length=p_byte_length) then
+    raise exception 'R2 readback evidence does not match KYC source' using errcode='40001';
+  end if;
+  update public.kyc_documents
+  set storage_provider='cloudflare_r2',
+      storage_bucket='riverbanc-marketplace-documents-primary',
+      storage_version=p_etag,
+      storage_etag=p_etag,
+      updated_at=now()
+  where id=p_document_id and storage_provider='supabase';
+  update private.marketplace_kyc_r2_upload_objects
+  set status='linked',linked_at=coalesce(linked_at,clock_timestamp())
+  where user_id=p_user_id and object_key=p_storage_path and document_id=p_document_id;
+  insert into public.audit_logs(user_id,role,action_performed,record_id,table_name,new_value)
+  values(null,'system','marketplace_kyc_r2_migrated',p_document_id::text,'kyc_documents',
+    jsonb_build_object('storage_provider','cloudflare_r2','storage_bucket','riverbanc-marketplace-documents-primary',
+      'storage_version',p_etag,'sha256',p_sha256,'byte_length',p_byte_length));
+  return true;
+end;
+$function$;
+
+create or replace function private.attach_marketplace_kyc_r2_metadata()
+returns trigger
+language plpgsql security definer set search_path=''
+as $function$
+declare r private.marketplace_kyc_r2_upload_objects;
+begin
+  select * into r from private.marketplace_kyc_r2_upload_objects
+  where user_id=new.user_id and object_key=new.storage_path and status='uploaded'
+    and etag is not null and document_id is null
+    and document_type=new.document_type
+    and document_side is not distinct from new.document_side
+    and (pay_period is null or pay_period is not distinct from new.pay_period)
+  for update;
+  if found then
+    new.storage_provider:='cloudflare_r2';
+    new.storage_bucket:='riverbanc-marketplace-documents-primary';
+    new.storage_version:=r.etag;
+    new.storage_etag:=r.etag;
+  elsif new.storage_provider='cloudflare_r2' then
+    raise exception 'R2 KYC document has no verified upload registration' using errcode='42501';
+  end if;
+  return new;
+end;
+$function$;
+
+create or replace function private.link_marketplace_kyc_r2_metadata()
+returns trigger
+language plpgsql security definer set search_path=''
+as $function$
+begin
+  if new.storage_provider='cloudflare_r2' then
+    update private.marketplace_kyc_r2_upload_objects
+      set status='linked',document_id=new.id,pay_period=new.pay_period,linked_at=clock_timestamp()
+    where user_id=new.user_id and object_key=new.storage_path
+      and status='uploaded' and etag=new.storage_version and document_id is null;
+    if not found then raise exception 'R2 KYC registry link failed' using errcode='40001'; end if;
+  end if;
+  return new;
+end;
+$function$;
+
+drop trigger if exists trg_attach_marketplace_kyc_r2_metadata on public.kyc_documents;
+create trigger trg_attach_marketplace_kyc_r2_metadata
+before insert on public.kyc_documents
+for each row execute function private.attach_marketplace_kyc_r2_metadata();
+
+drop trigger if exists trg_link_marketplace_kyc_r2_metadata on public.kyc_documents;
+create trigger trg_link_marketplace_kyc_r2_metadata
+after insert on public.kyc_documents
+for each row execute function private.link_marketplace_kyc_r2_metadata();
+
+create or replace function private.enqueue_financial_analysis()
+returns trigger
+language plpgsql security definer set search_path=''
+as $function$
+begin
+  if current_setting('riverbanc.marketplace_kyc_r2_migration',true)='on' then return new; end if;
+  insert into private.financial_analysis_jobs(user_id) values(new.user_id)
+  on conflict(user_id) do update set generation=financial_analysis_jobs.generation+1,state='pending',
+    requested_at=now(),next_attempt_at=now(),last_error=null,lease_token=null;
+  return new;
+end;
+$function$;
+
+-- KYC submit/upload RPCs now accept either a real Supabase object or a completed
+-- owner-scoped R2 upload registration. The exact existing workflow logic remains.
+create or replace function public.record_manual_bank_statement(_user_id uuid,_storage_path text)
+returns void
+language plpgsql security definer set search_path=''
+as $function$
+declare v_document_id uuid;
+begin
+  perform public.require_manual_bank_statement_target(_user_id);
+  if _storage_path is null
+    or _storage_path !~ ('^'||_user_id::text||'/bank-statement-[0-9]{13}\\.(pdf|png|jpe?g)$')
+    or not private.kyc_document_storage_object_exists(_user_id,_storage_path)
+    or exists(select 1 from public.kyc_documents where storage_path=_storage_path) then
+    raise exception 'Bank statement is missing or assigned to the wrong customer';
+  end if;
+  update public.kyc_documents
+    set validation_status='REJECTED',rejection_reason='Superseded by a newer admin upload',updated_at=now()
+    where user_id=_user_id and document_type in ('BANK_STATEMENT','GOV_ID') and validation_status<>'REJECTED';
+  insert into public.kyc_documents(user_id,document_type,storage_path,validation_status,uploaded_by,intake_source)
+    values(_user_id,'BANK_STATEMENT',_storage_path,'PENDING',auth.uid(),'manual_admin_upload')
+    returning id into v_document_id;
+  insert into public.audit_logs(user_id,role,action_performed,record_id,table_name,new_value)
+    values(auth.uid(),case when private.has_role('super_admin') then 'super_admin' else 'admin' end,
+      'manual_bank_statement_uploaded',v_document_id::text,'kyc_documents',
+      jsonb_build_object('document_type','BANK_STATEMENT','target_user_id',_user_id,'source','admin_manual'));
+end;
+$function$;
+
+-- Patch exact live function bodies rather than copying/redefining their complete
+-- business rules. Refuse to apply if the expected source checks drift.
+do $migration$
+declare v_oid oid; v_old text; v_new text; v_definition text; v_updated text;
+begin
+  v_oid:=to_regprocedure('private.submit_kyc_verification(jsonb,jsonb)');
+  if v_oid is null then raise exception 'Borrower KYC submission function missing'; end if;
+  v_definition:=pg_get_functiondef(v_oid);
+  v_old:='and exists(select 1 from storage.objects o where o.bucket_id=''kyc-documents'' and o.name=d.storage_path)';
+  v_new:='and private.kyc_document_storage_object_exists(d.user_id,d.storage_path)';
+  v_updated:=replace(v_definition,v_old,v_new);
+  if v_updated=v_definition then raise exception 'Borrower bank statement storage check drifted'; end if;
+  v_definition:=v_updated;
+  v_old:='or not exists(select 1 from storage.objects where bucket_id=''kyc-documents'' and name=v_path)';
+  v_new:='or not private.kyc_document_storage_object_exists(v_user,v_path)';
+  v_updated:=replace(v_definition,v_old,v_new);
+  if v_updated=v_definition then raise exception 'Borrower document storage check drifted'; end if;
+  execute v_updated;
+
+  v_oid:=to_regprocedure('public.submit_assisted_kyc(uuid,jsonb,jsonb,uuid,jsonb)');
+  if v_oid is null then raise exception 'Assisted KYC submission function missing'; end if;
+  v_definition:=pg_get_functiondef(v_oid);
+  v_old:='or not exists(select 1 from storage.objects where bucket_id=''kyc-documents'' and name=v_path)';
+  v_new:='or not private.kyc_document_storage_object_exists(_user_id,v_path)';
+  v_updated:=replace(v_definition,v_old,v_new);
+  if v_updated=v_definition then raise exception 'Assisted KYC storage check drifted'; end if;
+  execute v_updated;
+end;
+$migration$;
+
+create or replace function private.marketplace_security_source_page(p_after uuid,p_before timestamptz)
+returns jsonb language plpgsql security definer set search_path=''
+as $function$
+declare result jsonb;
+begin
+  if (auth.jwt()->>'role') is distinct from 'service_role' then raise exception 'Storage worker required' using errcode='42501'; end if;
+  if p_before is null or p_before>clock_timestamp()+interval '5 minutes' then raise exception 'Invalid snapshot time' using errcode='22023'; end if;
+  select coalesce(jsonb_agg(to_jsonb(q)),'[]'::jsonb) into result
+  from (
+    select id,bucket_id,name,version,updated_at,metadata from (
+      select o.id,o.bucket_id,o.name,o.version,o.updated_at,o.metadata,o.created_at
+      from storage.objects o
+      where o.bucket_id in ('kyc-documents','payslips','payment-receipts')
+        and o.created_at<=p_before and (p_after is null or o.id>p_after)
+      union all
+      select d.id,d.storage_bucket as bucket_id,d.storage_path as name,d.storage_version as version,
+        d.updated_at,jsonb_build_object('size',r.byte_length,'sha256',r.sha256,'owner_id',d.user_id) as metadata,d.created_at
+      from public.kyc_documents d
+      join private.marketplace_kyc_r2_upload_objects r
+        on r.user_id=d.user_id and r.object_key=d.storage_path and r.document_id=d.id
+      where d.storage_provider='cloudflare_r2'
+        and r.status='linked' and r.etag=d.storage_version
+        and d.created_at<=p_before and (p_after is null or d.id>p_after)
+    ) sources order by id limit 100
+  ) q;
+  return result;
+end;
+$function$;
+
+create or replace function private.marketplace_security_source_object(p_id uuid)
+returns jsonb language plpgsql security definer set search_path=''
+as $function$
+declare result jsonb;
+begin
+  if (auth.jwt()->>'role') is distinct from 'service_role' then raise exception 'Storage worker required' using errcode='42501'; end if;
+  select jsonb_build_object('id',o.id,'bucket_id',o.bucket_id,'name',o.name,'version',o.version,'metadata',o.metadata)
+    into result from storage.objects o where o.id=p_id and o.bucket_id in ('kyc-documents','payslips','payment-receipts');
+  if result is not null then return result; end if;
+  select jsonb_build_object('id',d.id,'bucket_id',d.storage_bucket,'name',d.storage_path,'version',d.storage_version,
+    'metadata',jsonb_build_object('size',r.byte_length,'sha256',r.sha256,'owner_id',d.user_id,
+      'document_type',d.document_type,'storage_provider','cloudflare_r2'))
+    into result
+  from public.kyc_documents d
+  join private.marketplace_kyc_r2_upload_objects r
+    on r.user_id=d.user_id and r.object_key=d.storage_path and r.document_id=d.id
+  where d.id=p_id and d.storage_provider='cloudflare_r2'
+    and r.status='linked' and r.etag=d.storage_version;
+  return result;
+end;
+$function$;
+
+create or replace function private.record_marketplace_storage_scan(
+ p_id uuid,p_version text,p_sha256 text,p_verdict text,p_engine text,p_definitions_at timestamptz
+) returns void
+language plpgsql security definer set search_path=''
+as $function$
+declare applied_verdict text;
+begin
+  if (auth.jwt()->>'role') is distinct from 'service_role' then raise exception 'Storage worker required' using errcode='42501'; end if;
+  if p_verdict is null or p_verdict not in ('clean','infected','error') or p_engine is null or length(p_engine) not between 5 and 160
+    or (p_verdict<>'error' and (p_sha256 is null or p_sha256 !~ '^[0-9a-f]{64}$'))
+    or p_definitions_at is null or p_definitions_at<clock_timestamp()-interval '48 hours' or p_definitions_at>clock_timestamp()+interval '5 minutes' then
+    raise exception 'Invalid or stale scan evidence' using errcode='22023';
+  end if;
+  perform 1 from storage.objects where id=p_id and version=p_version
+    and bucket_id in ('kyc-documents','payslips','payment-receipts') for share;
+  if not found then
+    perform 1 from public.kyc_documents d
+      join private.marketplace_kyc_r2_upload_objects r
+        on r.user_id=d.user_id and r.object_key=d.storage_path and r.document_id=d.id
+      where d.id=p_id and d.storage_provider='cloudflare_r2'
+        and d.storage_bucket='riverbanc-marketplace-documents-primary'
+        and d.storage_version=p_version and r.etag=p_version and r.status='linked'
+        for share of d,r;
+    if not found then raise exception 'Source version changed' using errcode='40001'; end if;
+  end if;
+  insert into private.marketplace_storage_scans as current_scan(object_id,object_version,sha256,verdict,engine_version,definitions_at)
+    values(p_id,p_version,p_sha256,p_verdict,p_engine,p_definitions_at)
+    on conflict(object_id) do update set object_version=excluded.object_version,sha256=excluded.sha256,
+      verdict=case when current_scan.verdict='infected' and current_scan.sha256=excluded.sha256 then 'infected' else excluded.verdict end,
+      engine_version=case when current_scan.verdict='infected' and current_scan.sha256=excluded.sha256 and excluded.verdict<>'infected' then current_scan.engine_version else excluded.engine_version end,
+      definitions_at=case when current_scan.verdict='infected' and current_scan.sha256=excluded.sha256 and excluded.verdict<>'infected' then current_scan.definitions_at else excluded.definitions_at end,
+      scanned_at=clock_timestamp()
+    where (current_scan.object_version is distinct from excluded.object_version or current_scan.sha256 is null or current_scan.sha256=excluded.sha256)
+      and (current_scan.object_version is distinct from excluded.object_version or excluded.definitions_at>=current_scan.definitions_at)
+    returning verdict into applied_verdict;
+  if not found then raise exception 'Out-of-order or inconsistent scan evidence' using errcode='40001'; end if;
+  insert into public.audit_logs(user_id,role,action_performed,record_id,table_name,new_value)
+    values(null,'system','storage_scan_recorded',p_id::text,'marketplace_documents',
+      jsonb_build_object('verdict',applied_verdict,'reported_verdict',p_verdict,'sha256',p_sha256,'version',p_version));
+end;
+$function$;
+
+create or replace function public.marketplace_kyc_document_scan_allows_read(p_document_id uuid,p_version text)
+returns boolean
+language sql stable security definer set search_path=''
+as $function$
+  select (auth.jwt()->>'role')='service_role'
+    and exists(select 1 from public.kyc_documents d
+      where d.id=p_document_id and d.storage_version=p_version
+        and private.marketplace_storage_scan_allows_read(p_document_id,p_version));
+$function$;
+
+revoke all on function public.marketplace_kyc_r2_reserve_upload(uuid,text,text,text,date,text,bigint,text,uuid,boolean) from public,anon,authenticated;
+revoke all on function public.marketplace_kyc_r2_register_upload(uuid,text,text,bigint,text,text) from public,anon,authenticated;
+revoke all on function public.marketplace_kyc_r2_authorize_read(uuid,uuid,text,text) from public,anon,authenticated;
+revoke all on function public.marketplace_kyc_r2_authorize_orphan_delete(uuid,text) from public,anon,authenticated;
+revoke all on function public.marketplace_kyc_r2_cancel_upload(uuid,text) from public,anon,authenticated;
+revoke all on function public.marketplace_kyc_r2_commit_migration(uuid,uuid,text,text,bigint,text) from public,anon,authenticated;
+revoke all on function public.marketplace_kyc_document_scan_allows_read(uuid,text) from public,anon,authenticated;
+grant execute on function public.marketplace_kyc_r2_reserve_upload(uuid,text,text,text,date,text,bigint,text,uuid,boolean) to service_role;
+grant execute on function public.marketplace_kyc_r2_register_upload(uuid,text,text,bigint,text,text) to service_role;
+grant execute on function public.marketplace_kyc_r2_authorize_read(uuid,uuid,text,text) to service_role;
+grant execute on function public.marketplace_kyc_r2_authorize_orphan_delete(uuid,text) to service_role;
+grant execute on function public.marketplace_kyc_r2_cancel_upload(uuid,text) to service_role;
+grant execute on function public.marketplace_kyc_r2_commit_migration(uuid,uuid,text,text,bigint,text) to service_role;
+grant execute on function public.marketplace_kyc_document_scan_allows_read(uuid,text) to service_role;
+
+grant execute on function private.marketplace_kyc_r2_path_valid(uuid,text,text,text) to service_role;
+grant execute on function private.kyc_document_storage_object_exists(uuid,text) to service_role;
+))
+      or (p_document_side='BACK' and p_object_key ~ ('^'||p_user_id::text||'/nrc-back-[0-9]{13}\\.(pdf|png|jpe?g)
+    when 'GOV_ID' then p_document_side is null and p_object_key ~ ('^'||p_user_id::text||'/gov-id-[0-9]{13}\\.(pdf|png|jpe?g)$')
+    when 'PAYSLIP' then p_document_side is null and p_object_key ~ ('^'||p_user_id::text||'/payslip-[0-9]{13}\\.(pdf|png|jpe?g)$')
+    when 'INTRODUCTORY_LETTER' then p_document_side is null and p_object_key ~ ('^'||p_user_id::text||'/introductory-letter-[0-9]{13}\\.(pdf|png|jpe?g)$')
+    when 'BANK_STATEMENT' then p_document_side is null and p_object_key ~ ('^'||p_user_id::text||'/bank-statement-[0-9]{13}\\.(pdf|png|jpe?g)$')
+    else false end;
+$function$;
+
+create or replace function private.kyc_document_storage_object_exists(p_user_id uuid,p_object_key text)
+returns boolean
+language sql stable security definer set search_path=''
+as $function$
+  select exists(
+    select 1 from storage.objects o
+    where o.bucket_id='kyc-documents' and o.name=p_object_key
+  ) or exists(
+    select 1 from private.marketplace_kyc_r2_upload_objects r
+    where r.user_id=p_user_id and r.object_key=p_object_key
+      and r.status in ('uploaded','linked') and r.etag is not null
+  );
+$function$;
+revoke all on function private.kyc_document_storage_object_exists(uuid,text) from public,anon,authenticated;
+
+create or replace function public.marketplace_kyc_r2_reserve_upload(
+  p_user_id uuid,p_object_key text,p_document_type text,p_document_side text,
+  p_pay_period date,p_content_type text,p_byte_length bigint,p_sha256 text,
+  p_document_id uuid default null,p_migration boolean default false
+) returns boolean
+language plpgsql security definer set search_path=''
+as $function$
+declare v_doc public.kyc_documents;
+begin
+  if (auth.jwt()->>'role') is distinct from 'service_role' then
+    raise exception 'Marketplace KYC registry service required' using errcode='42501';
+  end if;
+  if p_user_id is null or p_object_key is null
+    or not private.marketplace_kyc_r2_path_valid(p_user_id,p_document_type,p_document_side,p_object_key)
+    or p_content_type not in ('application/pdf','image/jpeg','image/png')
+    or p_byte_length is null or p_byte_length not between 1 and 5242880
+    or p_sha256 is null or p_sha256 !~ '^[0-9a-f]{64}$'
+    or (p_document_type='PAYSLIP' and (p_pay_period is null or p_pay_period<>date_trunc('month',p_pay_period)::date))
+    or (p_document_type<>'PAYSLIP' and p_pay_period is not null) then
+    raise exception 'Invalid marketplace KYC upload metadata' using errcode='22023';
+  end if;
+  if not exists(select 1 from auth.users u where u.id=p_user_id) then
+    raise exception 'KYC document owner does not exist' using errcode='23503';
+  end if;
+  if p_migration then
+    if p_document_id is null then raise exception 'Migration document identity required' using errcode='22023'; end if;
+    select * into v_doc from public.kyc_documents d
+      where d.id=p_document_id and d.user_id=p_user_id and d.storage_path=p_object_key
+        and d.document_type=p_document_type and d.storage_provider='supabase'
+        and (d.pay_period is not distinct from p_pay_period)
+      for update;
+    if not found then raise exception 'Migration source no longer matches the registered KYC document' using errcode='40001'; end if;
+  else
+    if p_document_id is not null then raise exception 'Document IDs are accepted only for controlled migration' using errcode='22023'; end if;
+    if exists(select 1 from public.kyc_documents d where d.storage_path=p_object_key) then
+      raise exception 'KYC storage path is already registered' using errcode='23505';
+    end if;
+  end if;
+  insert into private.marketplace_kyc_r2_upload_objects(
+    user_id,object_key,document_type,document_side,pay_period,content_type,byte_length,sha256,
+    status,document_id
+  ) values (
+    p_user_id,p_object_key,p_document_type,p_document_side,p_pay_period,p_content_type,p_byte_length,p_sha256,
+    'reserved',p_document_id
+  )
+  on conflict(user_id,object_key) do update set
+    document_type=excluded.document_type,document_side=excluded.document_side,
+    pay_period=excluded.pay_period,content_type=excluded.content_type,
+    byte_length=excluded.byte_length,sha256=excluded.sha256,
+    status='reserved',document_id=coalesce(private.marketplace_kyc_r2_upload_objects.document_id,excluded.document_id),
+    etag=null,uploaded_at=null
+  where private.marketplace_kyc_r2_upload_objects.status<>'linked'
+    and private.marketplace_kyc_r2_upload_objects.sha256=excluded.sha256
+    and private.marketplace_kyc_r2_upload_objects.byte_length=excluded.byte_length
+    and private.marketplace_kyc_r2_upload_objects.document_id is not distinct from excluded.document_id;
+  if not found then raise exception 'KYC R2 path is already reserved for different content' using errcode='23505'; end if;
+  return true;
+end;
+$function$;
+
+create or replace function public.marketplace_kyc_r2_register_upload(
+  p_user_id uuid,p_object_key text,p_content_type text,p_byte_length bigint,p_sha256 text,p_etag text
+) returns boolean
+language plpgsql security definer set search_path=''
+as $function$
+begin
+  if (auth.jwt()->>'role') is distinct from 'service_role' then
+    raise exception 'Marketplace KYC registry service required' using errcode='42501';
+  end if;
+  if p_etag is null or length(p_etag)<1 or length(p_etag)>128 then
+    raise exception 'Invalid R2 object version' using errcode='22023';
+  end if;
+  update private.marketplace_kyc_r2_upload_objects
+  set etag=p_etag,status='uploaded',uploaded_at=coalesce(uploaded_at,clock_timestamp())
+  where user_id=p_user_id and object_key=p_object_key
+    and content_type=p_content_type and byte_length=p_byte_length and sha256=p_sha256
+    and status in ('reserved','uploaded')
+    and (etag is null or etag=p_etag);
+  if not found then raise exception 'KYC R2 upload reservation mismatch' using errcode='40001'; end if;
+  return true;
+end;
+$function$;
+
+create or replace function public.marketplace_kyc_r2_authorize_read(
+  p_document_id uuid,p_user_id uuid,p_object_key text,p_version text
+) returns boolean
+language sql stable security definer set search_path=''
+as $function$
+  select (auth.jwt()->>'role')='service_role' and exists(
+    select 1 from public.kyc_documents d
+    join private.marketplace_kyc_r2_upload_objects r
+      on r.user_id=d.user_id and r.object_key=d.storage_path and r.document_id=d.id
+    where d.id=p_document_id and d.user_id=p_user_id
+      and d.storage_provider='cloudflare_r2'
+      and d.storage_bucket='riverbanc-marketplace-documents-primary'
+      and d.storage_path=p_object_key
+      and d.storage_version=p_version and d.storage_etag=p_version
+      and r.status='linked' and r.etag=p_version
+  );
+$function$;
+
+create or replace function public.marketplace_kyc_r2_authorize_orphan_delete(
+  p_user_id uuid,p_object_key text
+) returns table(authorized boolean,is_linked boolean)
+language sql stable security definer set search_path=''
+as $function$
+  select
+    (auth.jwt()->>'role')='service_role'
+      and r.status='uploaded' and r.document_id is null
+      and not exists(select 1 from public.kyc_documents d where d.user_id=p_user_id and d.storage_path=p_object_key),
+    exists(select 1 from public.kyc_documents d where d.user_id=p_user_id and d.storage_path=p_object_key)
+  from private.marketplace_kyc_r2_upload_objects r
+  where r.user_id=p_user_id and r.object_key=p_object_key;
+$function$;
+
+create or replace function public.marketplace_kyc_r2_cancel_upload(p_user_id uuid,p_object_key text)
+returns boolean
+language plpgsql security definer set search_path=''
+as $function$
+begin
+  if (auth.jwt()->>'role') is distinct from 'service_role' then
+    raise exception 'Marketplace KYC registry service required' using errcode='42501';
+  end if;
+  if exists(select 1 from public.kyc_documents d where d.user_id=p_user_id and d.storage_path=p_object_key) then
+    raise exception 'Registered KYC objects cannot be cancelled' using errcode='42501';
+  end if;
+  delete from private.marketplace_kyc_r2_upload_objects
+    where user_id=p_user_id and object_key=p_object_key and status in ('reserved','uploaded') and document_id is null;
+  return found;
+end;
+$function$;
+
+create or replace function public.marketplace_kyc_r2_commit_migration(
+  p_document_id uuid,p_user_id uuid,p_storage_path text,p_sha256 text,p_byte_length bigint,p_etag text
+) returns boolean
+language plpgsql security definer set search_path=''
+as $function$
+declare v_doc public.kyc_documents;
+begin
+  if (auth.jwt()->>'role') is distinct from 'service_role' then
+    raise exception 'Marketplace KYC migration service required' using errcode='42501';
+  end if;
+  perform set_config('riverbanc.marketplace_kyc_r2_migration','on',true);
+  select * into v_doc from public.kyc_documents d
+    where d.id=p_document_id and d.user_id=p_user_id and d.storage_path=p_storage_path
+      and d.storage_provider='supabase'
+    for update;
+  if not found then
+    return exists(select 1 from public.kyc_documents d where d.id=p_document_id
+      and d.storage_provider='cloudflare_r2' and d.storage_version=p_etag and d.storage_etag=p_etag);
+  end if;
+  if not exists(select 1 from private.marketplace_kyc_r2_upload_objects r
+    where r.user_id=p_user_id and r.object_key=p_storage_path and r.document_id=p_document_id
+      and r.status='uploaded' and r.etag=p_etag and r.sha256=p_sha256 and r.byte_length=p_byte_length) then
+    raise exception 'R2 readback evidence does not match KYC source' using errcode='40001';
+  end if;
+  update public.kyc_documents
+  set storage_provider='cloudflare_r2',
+      storage_bucket='riverbanc-marketplace-documents-primary',
+      storage_version=p_etag,
+      storage_etag=p_etag,
+      updated_at=now()
+  where id=p_document_id and storage_provider='supabase';
+  update private.marketplace_kyc_r2_upload_objects
+  set status='linked',linked_at=coalesce(linked_at,clock_timestamp())
+  where user_id=p_user_id and object_key=p_storage_path and document_id=p_document_id;
+  insert into public.audit_logs(user_id,role,action_performed,record_id,table_name,new_value)
+  values(null,'system','marketplace_kyc_r2_migrated',p_document_id::text,'kyc_documents',
+    jsonb_build_object('storage_provider','cloudflare_r2','storage_bucket','riverbanc-marketplace-documents-primary',
+      'storage_version',p_etag,'sha256',p_sha256,'byte_length',p_byte_length));
+  return true;
+end;
+$function$;
+
+create or replace function private.attach_marketplace_kyc_r2_metadata()
+returns trigger
+language plpgsql security definer set search_path=''
+as $function$
+declare r private.marketplace_kyc_r2_upload_objects;
+begin
+  select * into r from private.marketplace_kyc_r2_upload_objects
+  where user_id=new.user_id and object_key=new.storage_path and status='uploaded'
+    and etag is not null and document_id is null
+    and document_type=new.document_type
+    and document_side is not distinct from new.document_side
+    and pay_period is not distinct from new.pay_period
+  for update;
+  if found then
+    new.storage_provider:='cloudflare_r2';
+    new.storage_bucket:='riverbanc-marketplace-documents-primary';
+    new.storage_version:=r.etag;
+    new.storage_etag:=r.etag;
+  elsif new.storage_provider='cloudflare_r2' then
+    raise exception 'R2 KYC document has no verified upload registration' using errcode='42501';
+  end if;
+  return new;
+end;
+$function$;
+
+create or replace function private.link_marketplace_kyc_r2_metadata()
+returns trigger
+language plpgsql security definer set search_path=''
+as $function$
+begin
+  if new.storage_provider='cloudflare_r2' then
+    update private.marketplace_kyc_r2_upload_objects
+      set status='linked',document_id=new.id,linked_at=clock_timestamp()
+    where user_id=new.user_id and object_key=new.storage_path
+      and status='uploaded' and etag=new.storage_version and document_id is null;
+    if not found then raise exception 'R2 KYC registry link failed' using errcode='40001'; end if;
+  end if;
+  return new;
+end;
+$function$;
+
+drop trigger if exists trg_attach_marketplace_kyc_r2_metadata on public.kyc_documents;
+create trigger trg_attach_marketplace_kyc_r2_metadata
+before insert on public.kyc_documents
+for each row execute function private.attach_marketplace_kyc_r2_metadata();
+
+drop trigger if exists trg_link_marketplace_kyc_r2_metadata on public.kyc_documents;
+create trigger trg_link_marketplace_kyc_r2_metadata
+after insert on public.kyc_documents
+for each row execute function private.link_marketplace_kyc_r2_metadata();
+
+create or replace function private.enqueue_financial_analysis()
+returns trigger
+language plpgsql security definer set search_path=''
+as $function$
+begin
+  if current_setting('riverbanc.marketplace_kyc_r2_migration',true)='on' then return new; end if;
+  insert into private.financial_analysis_jobs(user_id) values(new.user_id)
+  on conflict(user_id) do update set generation=financial_analysis_jobs.generation+1,state='pending',
+    requested_at=now(),next_attempt_at=now(),last_error=null,lease_token=null;
+  return new;
+end;
+$function$;
+
+-- KYC submit/upload RPCs now accept either a real Supabase object or a completed
+-- owner-scoped R2 upload registration. The exact existing workflow logic remains.
+create or replace function public.record_manual_bank_statement(_user_id uuid,_storage_path text)
+returns void
+language plpgsql security definer set search_path=''
+as $function$
+declare v_document_id uuid;
+begin
+  perform public.require_manual_bank_statement_target(_user_id);
+  if _storage_path is null
+    or _storage_path !~ ('^'||_user_id::text||'/bank-statement-[0-9]{13}\\.(pdf|png|jpe?g)$')
+    or not private.kyc_document_storage_object_exists(_user_id,_storage_path)
+    or exists(select 1 from public.kyc_documents where storage_path=_storage_path) then
+    raise exception 'Bank statement is missing or assigned to the wrong customer';
+  end if;
+  update public.kyc_documents
+    set validation_status='REJECTED',rejection_reason='Superseded by a newer admin upload',updated_at=now()
+    where user_id=_user_id and document_type in ('BANK_STATEMENT','GOV_ID') and validation_status<>'REJECTED';
+  insert into public.kyc_documents(user_id,document_type,storage_path,validation_status,uploaded_by,intake_source)
+    values(_user_id,'BANK_STATEMENT',_storage_path,'PENDING',auth.uid(),'manual_admin_upload')
+    returning id into v_document_id;
+  insert into public.audit_logs(user_id,role,action_performed,record_id,table_name,new_value)
+    values(auth.uid(),case when private.has_role('super_admin') then 'super_admin' else 'admin' end,
+      'manual_bank_statement_uploaded',v_document_id::text,'kyc_documents',
+      jsonb_build_object('document_type','BANK_STATEMENT','target_user_id',_user_id,'source','admin_manual'));
+end;
+$function$;
+
+-- Patch exact live function bodies rather than copying/redefining their complete
+-- business rules. Refuse to apply if the expected source checks drift.
+do $migration$
+declare v_oid oid; v_old text; v_new text; v_definition text; v_updated text;
+begin
+  v_oid:=to_regprocedure('private.submit_kyc_verification(jsonb,jsonb)');
+  if v_oid is null then raise exception 'Borrower KYC submission function missing'; end if;
+  v_definition:=pg_get_functiondef(v_oid);
+  v_old:='and exists(select 1 from storage.objects o where o.bucket_id=''kyc-documents'' and o.name=d.storage_path)';
+  v_new:='and private.kyc_document_storage_object_exists(d.user_id,d.storage_path)';
+  v_updated:=replace(v_definition,v_old,v_new);
+  if v_updated=v_definition then raise exception 'Borrower bank statement storage check drifted'; end if;
+  v_old:='or not exists(select 1 from storage.objects where bucket_id=''kyc-documents'' and name=v_path)';
+  v_new:='or not private.kyc_document_storage_object_exists(v_user,v_path)';
+  v_updated:=replace(v_updated,v_old,v_new);
+  if v_updated=v_definition then raise exception 'Borrower document storage check drifted'; end if;
+  execute v_updated;
+
+  v_oid:=to_regprocedure('public.submit_assisted_kyc(uuid,jsonb,jsonb,uuid,jsonb)');
+  if v_oid is null then raise exception 'Assisted KYC submission function missing'; end if;
+  v_definition:=pg_get_functiondef(v_oid);
+  v_old:='or not exists(select 1 from storage.objects where bucket_id=''kyc-documents'' and name=v_path)';
+  v_new:='or not private.kyc_document_storage_object_exists(_user_id,v_path)';
+  v_updated:=replace(v_definition,v_old,v_new);
+  if v_updated=v_definition then raise exception 'Assisted KYC storage check drifted'; end if;
+  execute v_updated;
+end;
+$migration$;
+
+create or replace function private.marketplace_security_source_page(p_after uuid,p_before timestamptz)
+returns jsonb language plpgsql security definer set search_path=''
+as $function$
+declare result jsonb;
+begin
+  if (auth.jwt()->>'role') is distinct from 'service_role' then raise exception 'Storage worker required' using errcode='42501'; end if;
+  if p_before is null or p_before>clock_timestamp()+interval '5 minutes' then raise exception 'Invalid snapshot time' using errcode='22023'; end if;
+  select coalesce(jsonb_agg(to_jsonb(q)),'[]'::jsonb) into result
+  from (
+    select id,bucket_id,name,version,updated_at,metadata from (
+      select o.id,o.bucket_id,o.name,o.version,o.updated_at,o.metadata,o.created_at
+      from storage.objects o
+      where o.bucket_id in ('kyc-documents','payslips','payment-receipts')
+        and o.created_at<=p_before and (p_after is null or o.id>p_after)
+      union all
+      select d.id,d.storage_bucket as bucket_id,d.storage_path as name,d.storage_version as version,
+        d.updated_at,jsonb_build_object('size',r.byte_length,'sha256',r.sha256,'owner_id',d.user_id) as metadata,d.created_at
+      from public.kyc_documents d
+      join private.marketplace_kyc_r2_upload_objects r
+        on r.user_id=d.user_id and r.object_key=d.storage_path and r.document_id=d.id
+      where d.storage_provider='cloudflare_r2'
+        and r.status='linked' and r.etag=d.storage_version
+        and d.created_at<=p_before and (p_after is null or d.id>p_after)
+    ) sources order by id limit 100
+  ) q;
+  return result;
+end;
+$function$;
+
+create or replace function private.marketplace_security_source_object(p_id uuid)
+returns jsonb language plpgsql security definer set search_path=''
+as $function$
+declare result jsonb;
+begin
+  if (auth.jwt()->>'role') is distinct from 'service_role' then raise exception 'Storage worker required' using errcode='42501'; end if;
+  select jsonb_build_object('id',o.id,'bucket_id',o.bucket_id,'name',o.name,'version',o.version,'metadata',o.metadata)
+    into result from storage.objects o where o.id=p_id and o.bucket_id in ('kyc-documents','payslips','payment-receipts');
+  if result is not null then return result; end if;
+  select jsonb_build_object('id',d.id,'bucket_id',d.storage_bucket,'name',d.storage_path,'version',d.storage_version,
+    'metadata',jsonb_build_object('size',r.byte_length,'sha256',r.sha256,'owner_id',d.user_id,
+      'document_type',d.document_type,'storage_provider','cloudflare_r2'))
+    into result
+  from public.kyc_documents d
+  join private.marketplace_kyc_r2_upload_objects r
+    on r.user_id=d.user_id and r.object_key=d.storage_path and r.document_id=d.id
+  where d.id=p_id and d.storage_provider='cloudflare_r2'
+    and r.status='linked' and r.etag=d.storage_version;
+  return result;
+end;
+$function$;
+
+create or replace function private.record_marketplace_storage_scan(
+ p_id uuid,p_version text,p_sha256 text,p_verdict text,p_engine text,p_definitions_at timestamptz
+) returns void
+language plpgsql security definer set search_path=''
+as $function$
+declare applied_verdict text;
+begin
+  if (auth.jwt()->>'role') is distinct from 'service_role' then raise exception 'Storage worker required' using errcode='42501'; end if;
+  if p_verdict is null or p_verdict not in ('clean','infected','error') or p_engine is null or length(p_engine) not between 5 and 160
+    or (p_verdict<>'error' and (p_sha256 is null or p_sha256 !~ '^[0-9a-f]{64}$'))
+    or p_definitions_at is null or p_definitions_at<clock_timestamp()-interval '48 hours' or p_definitions_at>clock_timestamp()+interval '5 minutes' then
+    raise exception 'Invalid or stale scan evidence' using errcode='22023';
+  end if;
+  perform 1 from storage.objects where id=p_id and version=p_version
+    and bucket_id in ('kyc-documents','payslips','payment-receipts') for share;
+  if not found then
+    perform 1 from public.kyc_documents d
+      join private.marketplace_kyc_r2_upload_objects r
+        on r.user_id=d.user_id and r.object_key=d.storage_path and r.document_id=d.id
+      where d.id=p_id and d.storage_provider='cloudflare_r2'
+        and d.storage_bucket='riverbanc-marketplace-documents-primary'
+        and d.storage_version=p_version and r.etag=p_version and r.status='linked'
+        for share of d,r;
+    if not found then raise exception 'Source version changed' using errcode='40001'; end if;
+  end if;
+  insert into private.marketplace_storage_scans as current_scan(object_id,object_version,sha256,verdict,engine_version,definitions_at)
+    values(p_id,p_version,p_sha256,p_verdict,p_engine,p_definitions_at)
+    on conflict(object_id) do update set object_version=excluded.object_version,sha256=excluded.sha256,
+      verdict=case when current_scan.verdict='infected' and current_scan.sha256=excluded.sha256 then 'infected' else excluded.verdict end,
+      engine_version=case when current_scan.verdict='infected' and current_scan.sha256=excluded.sha256 and excluded.verdict<>'infected' then current_scan.engine_version else excluded.engine_version end,
+      definitions_at=case when current_scan.verdict='infected' and current_scan.sha256=excluded.sha256 and excluded.verdict<>'infected' then current_scan.definitions_at else excluded.definitions_at end,
+      scanned_at=clock_timestamp()
+    where (current_scan.object_version is distinct from excluded.object_version or current_scan.sha256 is null or current_scan.sha256=excluded.sha256)
+      and (current_scan.object_version is distinct from excluded.object_version or excluded.definitions_at>=current_scan.definitions_at)
+    returning verdict into applied_verdict;
+  if not found then raise exception 'Out-of-order or inconsistent scan evidence' using errcode='40001'; end if;
+  insert into public.audit_logs(user_id,role,action_performed,record_id,table_name,new_value)
+    values(null,'system','storage_scan_recorded',p_id::text,'marketplace_documents',
+      jsonb_build_object('verdict',applied_verdict,'reported_verdict',p_verdict,'sha256',p_sha256,'version',p_version));
+end;
+$function$;
+
+create or replace function public.marketplace_kyc_document_scan_allows_read(p_document_id uuid,p_version text)
+returns boolean
+language sql stable security definer set search_path=''
+as $function$
+  select (auth.jwt()->>'role')='service_role'
+    and exists(select 1 from public.kyc_documents d
+      where d.id=p_document_id and d.storage_version=p_version
+        and private.marketplace_storage_scan_allows_read(p_document_id,p_version));
+$function$;
+
+revoke all on function public.marketplace_kyc_r2_reserve_upload(uuid,text,text,text,date,text,bigint,text,uuid,boolean) from public,anon,authenticated;
+revoke all on function public.marketplace_kyc_r2_register_upload(uuid,text,text,bigint,text,text) from public,anon,authenticated;
+revoke all on function public.marketplace_kyc_r2_authorize_read(uuid,uuid,text,text) from public,anon,authenticated;
+revoke all on function public.marketplace_kyc_r2_authorize_orphan_delete(uuid,text) from public,anon,authenticated;
+revoke all on function public.marketplace_kyc_r2_cancel_upload(uuid,text) from public,anon,authenticated;
+revoke all on function public.marketplace_kyc_r2_commit_migration(uuid,uuid,text,text,bigint,text) from public,anon,authenticated;
+revoke all on function public.marketplace_kyc_document_scan_allows_read(uuid,text) from public,anon,authenticated;
+grant execute on function public.marketplace_kyc_r2_reserve_upload(uuid,text,text,text,date,text,bigint,text,uuid,boolean) to service_role;
+grant execute on function public.marketplace_kyc_r2_register_upload(uuid,text,text,bigint,text,text) to service_role;
+grant execute on function public.marketplace_kyc_r2_authorize_read(uuid,uuid,text,text) to service_role;
+grant execute on function public.marketplace_kyc_r2_authorize_orphan_delete(uuid,text) to service_role;
+grant execute on function public.marketplace_kyc_r2_cancel_upload(uuid,text) to service_role;
+grant execute on function public.marketplace_kyc_r2_commit_migration(uuid,uuid,text,text,bigint,text) to service_role;
+grant execute on function public.marketplace_kyc_document_scan_allows_read(uuid,text) to service_role;
+
+grant execute on function private.marketplace_kyc_r2_path_valid(uuid,text,text,text) to service_role;
+grant execute on function private.kyc_document_storage_object_exists(uuid,text) to service_role;
+))
+      or (p_document_side is null and p_object_key ~ ('^'||p_user_id::text||'/nrc-[0-9]{13}\\.(pdf|png|jpe?g)
+    when 'GOV_ID' then p_document_side is null and p_object_key ~ ('^'||p_user_id::text||'/gov-id-[0-9]{13}\\.(pdf|png|jpe?g)$')
+    when 'PAYSLIP' then p_document_side is null and p_object_key ~ ('^'||p_user_id::text||'/payslip-[0-9]{13}\\.(pdf|png|jpe?g)$')
+    when 'INTRODUCTORY_LETTER' then p_document_side is null and p_object_key ~ ('^'||p_user_id::text||'/introductory-letter-[0-9]{13}\\.(pdf|png|jpe?g)$')
+    when 'BANK_STATEMENT' then p_document_side is null and p_object_key ~ ('^'||p_user_id::text||'/bank-statement-[0-9]{13}\\.(pdf|png|jpe?g)$')
+    else false end;
+$function$;
+
+create or replace function private.kyc_document_storage_object_exists(p_user_id uuid,p_object_key text)
+returns boolean
+language sql stable security definer set search_path=''
+as $function$
+  select exists(
+    select 1 from storage.objects o
+    where o.bucket_id='kyc-documents' and o.name=p_object_key
+  ) or exists(
+    select 1 from private.marketplace_kyc_r2_upload_objects r
+    where r.user_id=p_user_id and r.object_key=p_object_key
+      and r.status in ('uploaded','linked') and r.etag is not null
+  );
+$function$;
+revoke all on function private.kyc_document_storage_object_exists(uuid,text) from public,anon,authenticated;
+
+create or replace function public.marketplace_kyc_r2_reserve_upload(
+  p_user_id uuid,p_object_key text,p_document_type text,p_document_side text,
+  p_pay_period date,p_content_type text,p_byte_length bigint,p_sha256 text,
+  p_document_id uuid default null,p_migration boolean default false
+) returns boolean
+language plpgsql security definer set search_path=''
+as $function$
+declare v_doc public.kyc_documents;
+begin
+  if (auth.jwt()->>'role') is distinct from 'service_role' then
+    raise exception 'Marketplace KYC registry service required' using errcode='42501';
+  end if;
+  if p_user_id is null or p_object_key is null
+    or not private.marketplace_kyc_r2_path_valid(p_user_id,p_document_type,p_document_side,p_object_key)
+    or p_content_type not in ('application/pdf','image/jpeg','image/png')
+    or p_byte_length is null or p_byte_length not between 1 and 5242880
+    or p_sha256 is null or p_sha256 !~ '^[0-9a-f]{64}$'
+    or (p_document_type='PAYSLIP' and (p_pay_period is null or p_pay_period<>date_trunc('month',p_pay_period)::date))
+    or (p_document_type<>'PAYSLIP' and p_pay_period is not null) then
+    raise exception 'Invalid marketplace KYC upload metadata' using errcode='22023';
+  end if;
+  if not exists(select 1 from auth.users u where u.id=p_user_id) then
+    raise exception 'KYC document owner does not exist' using errcode='23503';
+  end if;
+  if p_migration then
+    if p_document_id is null then raise exception 'Migration document identity required' using errcode='22023'; end if;
+    select * into v_doc from public.kyc_documents d
+      where d.id=p_document_id and d.user_id=p_user_id and d.storage_path=p_object_key
+        and d.document_type=p_document_type and d.storage_provider='supabase'
+        and (d.pay_period is not distinct from p_pay_period)
+      for update;
+    if not found then raise exception 'Migration source no longer matches the registered KYC document' using errcode='40001'; end if;
+  else
+    if p_document_id is not null then raise exception 'Document IDs are accepted only for controlled migration' using errcode='22023'; end if;
+    if exists(select 1 from public.kyc_documents d where d.storage_path=p_object_key) then
+      raise exception 'KYC storage path is already registered' using errcode='23505';
+    end if;
+  end if;
+  insert into private.marketplace_kyc_r2_upload_objects(
+    user_id,object_key,document_type,document_side,pay_period,content_type,byte_length,sha256,
+    status,document_id
+  ) values (
+    p_user_id,p_object_key,p_document_type,p_document_side,p_pay_period,p_content_type,p_byte_length,p_sha256,
+    'reserved',p_document_id
+  )
+  on conflict(user_id,object_key) do update set
+    document_type=excluded.document_type,document_side=excluded.document_side,
+    pay_period=excluded.pay_period,content_type=excluded.content_type,
+    byte_length=excluded.byte_length,sha256=excluded.sha256,
+    status='reserved',document_id=coalesce(private.marketplace_kyc_r2_upload_objects.document_id,excluded.document_id),
+    etag=null,uploaded_at=null
+  where private.marketplace_kyc_r2_upload_objects.status<>'linked'
+    and private.marketplace_kyc_r2_upload_objects.sha256=excluded.sha256
+    and private.marketplace_kyc_r2_upload_objects.byte_length=excluded.byte_length
+    and private.marketplace_kyc_r2_upload_objects.document_id is not distinct from excluded.document_id;
+  if not found then raise exception 'KYC R2 path is already reserved for different content' using errcode='23505'; end if;
+  return true;
+end;
+$function$;
+
+create or replace function public.marketplace_kyc_r2_register_upload(
+  p_user_id uuid,p_object_key text,p_content_type text,p_byte_length bigint,p_sha256 text,p_etag text
+) returns boolean
+language plpgsql security definer set search_path=''
+as $function$
+begin
+  if (auth.jwt()->>'role') is distinct from 'service_role' then
+    raise exception 'Marketplace KYC registry service required' using errcode='42501';
+  end if;
+  if p_etag is null or length(p_etag)<1 or length(p_etag)>128 then
+    raise exception 'Invalid R2 object version' using errcode='22023';
+  end if;
+  update private.marketplace_kyc_r2_upload_objects
+  set etag=p_etag,status='uploaded',uploaded_at=coalesce(uploaded_at,clock_timestamp())
+  where user_id=p_user_id and object_key=p_object_key
+    and content_type=p_content_type and byte_length=p_byte_length and sha256=p_sha256
+    and status in ('reserved','uploaded')
+    and (etag is null or etag=p_etag);
+  if not found then raise exception 'KYC R2 upload reservation mismatch' using errcode='40001'; end if;
+  return true;
+end;
+$function$;
+
+create or replace function public.marketplace_kyc_r2_authorize_read(
+  p_document_id uuid,p_user_id uuid,p_object_key text,p_version text
+) returns boolean
+language sql stable security definer set search_path=''
+as $function$
+  select (auth.jwt()->>'role')='service_role' and exists(
+    select 1 from public.kyc_documents d
+    join private.marketplace_kyc_r2_upload_objects r
+      on r.user_id=d.user_id and r.object_key=d.storage_path and r.document_id=d.id
+    where d.id=p_document_id and d.user_id=p_user_id
+      and d.storage_provider='cloudflare_r2'
+      and d.storage_bucket='riverbanc-marketplace-documents-primary'
+      and d.storage_path=p_object_key
+      and d.storage_version=p_version and d.storage_etag=p_version
+      and r.status='linked' and r.etag=p_version
+  );
+$function$;
+
+create or replace function public.marketplace_kyc_r2_authorize_orphan_delete(
+  p_user_id uuid,p_object_key text
+) returns table(authorized boolean,is_linked boolean)
+language sql stable security definer set search_path=''
+as $function$
+  select
+    (auth.jwt()->>'role')='service_role'
+      and r.status='uploaded' and r.document_id is null
+      and not exists(select 1 from public.kyc_documents d where d.user_id=p_user_id and d.storage_path=p_object_key),
+    exists(select 1 from public.kyc_documents d where d.user_id=p_user_id and d.storage_path=p_object_key)
+  from private.marketplace_kyc_r2_upload_objects r
+  where r.user_id=p_user_id and r.object_key=p_object_key;
+$function$;
+
+create or replace function public.marketplace_kyc_r2_cancel_upload(p_user_id uuid,p_object_key text)
+returns boolean
+language plpgsql security definer set search_path=''
+as $function$
+begin
+  if (auth.jwt()->>'role') is distinct from 'service_role' then
+    raise exception 'Marketplace KYC registry service required' using errcode='42501';
+  end if;
+  if exists(select 1 from public.kyc_documents d where d.user_id=p_user_id and d.storage_path=p_object_key) then
+    raise exception 'Registered KYC objects cannot be cancelled' using errcode='42501';
+  end if;
+  delete from private.marketplace_kyc_r2_upload_objects
+    where user_id=p_user_id and object_key=p_object_key and status in ('reserved','uploaded') and document_id is null;
+  return found;
+end;
+$function$;
+
+create or replace function public.marketplace_kyc_r2_commit_migration(
+  p_document_id uuid,p_user_id uuid,p_storage_path text,p_sha256 text,p_byte_length bigint,p_etag text
+) returns boolean
+language plpgsql security definer set search_path=''
+as $function$
+declare v_doc public.kyc_documents;
+begin
+  if (auth.jwt()->>'role') is distinct from 'service_role' then
+    raise exception 'Marketplace KYC migration service required' using errcode='42501';
+  end if;
+  perform set_config('riverbanc.marketplace_kyc_r2_migration','on',true);
+  select * into v_doc from public.kyc_documents d
+    where d.id=p_document_id and d.user_id=p_user_id and d.storage_path=p_storage_path
+      and d.storage_provider='supabase'
+    for update;
+  if not found then
+    return exists(select 1 from public.kyc_documents d where d.id=p_document_id
+      and d.storage_provider='cloudflare_r2' and d.storage_version=p_etag and d.storage_etag=p_etag);
+  end if;
+  if not exists(select 1 from private.marketplace_kyc_r2_upload_objects r
+    where r.user_id=p_user_id and r.object_key=p_storage_path and r.document_id=p_document_id
+      and r.status='uploaded' and r.etag=p_etag and r.sha256=p_sha256 and r.byte_length=p_byte_length) then
+    raise exception 'R2 readback evidence does not match KYC source' using errcode='40001';
+  end if;
+  update public.kyc_documents
+  set storage_provider='cloudflare_r2',
+      storage_bucket='riverbanc-marketplace-documents-primary',
+      storage_version=p_etag,
+      storage_etag=p_etag,
+      updated_at=now()
+  where id=p_document_id and storage_provider='supabase';
+  update private.marketplace_kyc_r2_upload_objects
+  set status='linked',linked_at=coalesce(linked_at,clock_timestamp())
+  where user_id=p_user_id and object_key=p_storage_path and document_id=p_document_id;
+  insert into public.audit_logs(user_id,role,action_performed,record_id,table_name,new_value)
+  values(null,'system','marketplace_kyc_r2_migrated',p_document_id::text,'kyc_documents',
+    jsonb_build_object('storage_provider','cloudflare_r2','storage_bucket','riverbanc-marketplace-documents-primary',
+      'storage_version',p_etag,'sha256',p_sha256,'byte_length',p_byte_length));
+  return true;
+end;
+$function$;
+
+create or replace function private.attach_marketplace_kyc_r2_metadata()
+returns trigger
+language plpgsql security definer set search_path=''
+as $function$
+declare r private.marketplace_kyc_r2_upload_objects;
+begin
+  select * into r from private.marketplace_kyc_r2_upload_objects
+  where user_id=new.user_id and object_key=new.storage_path and status='uploaded'
+    and etag is not null and document_id is null
+    and document_type=new.document_type
+    and document_side is not distinct from new.document_side
+    and pay_period is not distinct from new.pay_period
+  for update;
+  if found then
+    new.storage_provider:='cloudflare_r2';
+    new.storage_bucket:='riverbanc-marketplace-documents-primary';
+    new.storage_version:=r.etag;
+    new.storage_etag:=r.etag;
+  elsif new.storage_provider='cloudflare_r2' then
+    raise exception 'R2 KYC document has no verified upload registration' using errcode='42501';
+  end if;
+  return new;
+end;
+$function$;
+
+create or replace function private.link_marketplace_kyc_r2_metadata()
+returns trigger
+language plpgsql security definer set search_path=''
+as $function$
+begin
+  if new.storage_provider='cloudflare_r2' then
+    update private.marketplace_kyc_r2_upload_objects
+      set status='linked',document_id=new.id,linked_at=clock_timestamp()
+    where user_id=new.user_id and object_key=new.storage_path
+      and status='uploaded' and etag=new.storage_version and document_id is null;
+    if not found then raise exception 'R2 KYC registry link failed' using errcode='40001'; end if;
+  end if;
+  return new;
+end;
+$function$;
+
+drop trigger if exists trg_attach_marketplace_kyc_r2_metadata on public.kyc_documents;
+create trigger trg_attach_marketplace_kyc_r2_metadata
+before insert on public.kyc_documents
+for each row execute function private.attach_marketplace_kyc_r2_metadata();
+
+drop trigger if exists trg_link_marketplace_kyc_r2_metadata on public.kyc_documents;
+create trigger trg_link_marketplace_kyc_r2_metadata
+after insert on public.kyc_documents
+for each row execute function private.link_marketplace_kyc_r2_metadata();
+
+create or replace function private.enqueue_financial_analysis()
+returns trigger
+language plpgsql security definer set search_path=''
+as $function$
+begin
+  if current_setting('riverbanc.marketplace_kyc_r2_migration',true)='on' then return new; end if;
+  insert into private.financial_analysis_jobs(user_id) values(new.user_id)
+  on conflict(user_id) do update set generation=financial_analysis_jobs.generation+1,state='pending',
+    requested_at=now(),next_attempt_at=now(),last_error=null,lease_token=null;
+  return new;
+end;
+$function$;
+
+-- KYC submit/upload RPCs now accept either a real Supabase object or a completed
+-- owner-scoped R2 upload registration. The exact existing workflow logic remains.
+create or replace function public.record_manual_bank_statement(_user_id uuid,_storage_path text)
+returns void
+language plpgsql security definer set search_path=''
+as $function$
+declare v_document_id uuid;
+begin
+  perform public.require_manual_bank_statement_target(_user_id);
+  if _storage_path is null
+    or _storage_path !~ ('^'||_user_id::text||'/bank-statement-[0-9]{13}\\.(pdf|png|jpe?g)$')
+    or not private.kyc_document_storage_object_exists(_user_id,_storage_path)
+    or exists(select 1 from public.kyc_documents where storage_path=_storage_path) then
+    raise exception 'Bank statement is missing or assigned to the wrong customer';
+  end if;
+  update public.kyc_documents
+    set validation_status='REJECTED',rejection_reason='Superseded by a newer admin upload',updated_at=now()
+    where user_id=_user_id and document_type in ('BANK_STATEMENT','GOV_ID') and validation_status<>'REJECTED';
+  insert into public.kyc_documents(user_id,document_type,storage_path,validation_status,uploaded_by,intake_source)
+    values(_user_id,'BANK_STATEMENT',_storage_path,'PENDING',auth.uid(),'manual_admin_upload')
+    returning id into v_document_id;
+  insert into public.audit_logs(user_id,role,action_performed,record_id,table_name,new_value)
+    values(auth.uid(),case when private.has_role('super_admin') then 'super_admin' else 'admin' end,
+      'manual_bank_statement_uploaded',v_document_id::text,'kyc_documents',
+      jsonb_build_object('document_type','BANK_STATEMENT','target_user_id',_user_id,'source','admin_manual'));
+end;
+$function$;
+
+-- Patch exact live function bodies rather than copying/redefining their complete
+-- business rules. Refuse to apply if the expected source checks drift.
+do $migration$
+declare v_oid oid; v_old text; v_new text; v_definition text; v_updated text;
+begin
+  v_oid:=to_regprocedure('private.submit_kyc_verification(jsonb,jsonb)');
+  if v_oid is null then raise exception 'Borrower KYC submission function missing'; end if;
+  v_definition:=pg_get_functiondef(v_oid);
+  v_old:='and exists(select 1 from storage.objects o where o.bucket_id=''kyc-documents'' and o.name=d.storage_path)';
+  v_new:='and private.kyc_document_storage_object_exists(d.user_id,d.storage_path)';
+  v_updated:=replace(v_definition,v_old,v_new);
+  if v_updated=v_definition then raise exception 'Borrower bank statement storage check drifted'; end if;
+  v_old:='or not exists(select 1 from storage.objects where bucket_id=''kyc-documents'' and name=v_path)';
+  v_new:='or not private.kyc_document_storage_object_exists(v_user,v_path)';
+  v_updated:=replace(v_updated,v_old,v_new);
+  if v_updated=v_definition then raise exception 'Borrower document storage check drifted'; end if;
+  execute v_updated;
+
+  v_oid:=to_regprocedure('public.submit_assisted_kyc(uuid,jsonb,jsonb,uuid,jsonb)');
+  if v_oid is null then raise exception 'Assisted KYC submission function missing'; end if;
+  v_definition:=pg_get_functiondef(v_oid);
+  v_old:='or not exists(select 1 from storage.objects where bucket_id=''kyc-documents'' and name=v_path)';
+  v_new:='or not private.kyc_document_storage_object_exists(_user_id,v_path)';
+  v_updated:=replace(v_definition,v_old,v_new);
+  if v_updated=v_definition then raise exception 'Assisted KYC storage check drifted'; end if;
+  execute v_updated;
+end;
+$migration$;
+
+create or replace function private.marketplace_security_source_page(p_after uuid,p_before timestamptz)
+returns jsonb language plpgsql security definer set search_path=''
+as $function$
+declare result jsonb;
+begin
+  if (auth.jwt()->>'role') is distinct from 'service_role' then raise exception 'Storage worker required' using errcode='42501'; end if;
+  if p_before is null or p_before>clock_timestamp()+interval '5 minutes' then raise exception 'Invalid snapshot time' using errcode='22023'; end if;
+  select coalesce(jsonb_agg(to_jsonb(q)),'[]'::jsonb) into result
+  from (
+    select id,bucket_id,name,version,updated_at,metadata from (
+      select o.id,o.bucket_id,o.name,o.version,o.updated_at,o.metadata,o.created_at
+      from storage.objects o
+      where o.bucket_id in ('kyc-documents','payslips','payment-receipts')
+        and o.created_at<=p_before and (p_after is null or o.id>p_after)
+      union all
+      select d.id,d.storage_bucket as bucket_id,d.storage_path as name,d.storage_version as version,
+        d.updated_at,jsonb_build_object('size',r.byte_length,'sha256',r.sha256,'owner_id',d.user_id) as metadata,d.created_at
+      from public.kyc_documents d
+      join private.marketplace_kyc_r2_upload_objects r
+        on r.user_id=d.user_id and r.object_key=d.storage_path and r.document_id=d.id
+      where d.storage_provider='cloudflare_r2'
+        and r.status='linked' and r.etag=d.storage_version
+        and d.created_at<=p_before and (p_after is null or d.id>p_after)
+    ) sources order by id limit 100
+  ) q;
+  return result;
+end;
+$function$;
+
+create or replace function private.marketplace_security_source_object(p_id uuid)
+returns jsonb language plpgsql security definer set search_path=''
+as $function$
+declare result jsonb;
+begin
+  if (auth.jwt()->>'role') is distinct from 'service_role' then raise exception 'Storage worker required' using errcode='42501'; end if;
+  select jsonb_build_object('id',o.id,'bucket_id',o.bucket_id,'name',o.name,'version',o.version,'metadata',o.metadata)
+    into result from storage.objects o where o.id=p_id and o.bucket_id in ('kyc-documents','payslips','payment-receipts');
+  if result is not null then return result; end if;
+  select jsonb_build_object('id',d.id,'bucket_id',d.storage_bucket,'name',d.storage_path,'version',d.storage_version,
+    'metadata',jsonb_build_object('size',r.byte_length,'sha256',r.sha256,'owner_id',d.user_id,
+      'document_type',d.document_type,'storage_provider','cloudflare_r2'))
+    into result
+  from public.kyc_documents d
+  join private.marketplace_kyc_r2_upload_objects r
+    on r.user_id=d.user_id and r.object_key=d.storage_path and r.document_id=d.id
+  where d.id=p_id and d.storage_provider='cloudflare_r2'
+    and r.status='linked' and r.etag=d.storage_version;
+  return result;
+end;
+$function$;
+
+create or replace function private.record_marketplace_storage_scan(
+ p_id uuid,p_version text,p_sha256 text,p_verdict text,p_engine text,p_definitions_at timestamptz
+) returns void
+language plpgsql security definer set search_path=''
+as $function$
+declare applied_verdict text;
+begin
+  if (auth.jwt()->>'role') is distinct from 'service_role' then raise exception 'Storage worker required' using errcode='42501'; end if;
+  if p_verdict is null or p_verdict not in ('clean','infected','error') or p_engine is null or length(p_engine) not between 5 and 160
+    or (p_verdict<>'error' and (p_sha256 is null or p_sha256 !~ '^[0-9a-f]{64}$'))
+    or p_definitions_at is null or p_definitions_at<clock_timestamp()-interval '48 hours' or p_definitions_at>clock_timestamp()+interval '5 minutes' then
+    raise exception 'Invalid or stale scan evidence' using errcode='22023';
+  end if;
+  perform 1 from storage.objects where id=p_id and version=p_version
+    and bucket_id in ('kyc-documents','payslips','payment-receipts') for share;
+  if not found then
+    perform 1 from public.kyc_documents d
+      join private.marketplace_kyc_r2_upload_objects r
+        on r.user_id=d.user_id and r.object_key=d.storage_path and r.document_id=d.id
+      where d.id=p_id and d.storage_provider='cloudflare_r2'
+        and d.storage_bucket='riverbanc-marketplace-documents-primary'
+        and d.storage_version=p_version and r.etag=p_version and r.status='linked'
+        for share of d,r;
+    if not found then raise exception 'Source version changed' using errcode='40001'; end if;
+  end if;
+  insert into private.marketplace_storage_scans as current_scan(object_id,object_version,sha256,verdict,engine_version,definitions_at)
+    values(p_id,p_version,p_sha256,p_verdict,p_engine,p_definitions_at)
+    on conflict(object_id) do update set object_version=excluded.object_version,sha256=excluded.sha256,
+      verdict=case when current_scan.verdict='infected' and current_scan.sha256=excluded.sha256 then 'infected' else excluded.verdict end,
+      engine_version=case when current_scan.verdict='infected' and current_scan.sha256=excluded.sha256 and excluded.verdict<>'infected' then current_scan.engine_version else excluded.engine_version end,
+      definitions_at=case when current_scan.verdict='infected' and current_scan.sha256=excluded.sha256 and excluded.verdict<>'infected' then current_scan.definitions_at else excluded.definitions_at end,
+      scanned_at=clock_timestamp()
+    where (current_scan.object_version is distinct from excluded.object_version or current_scan.sha256 is null or current_scan.sha256=excluded.sha256)
+      and (current_scan.object_version is distinct from excluded.object_version or excluded.definitions_at>=current_scan.definitions_at)
+    returning verdict into applied_verdict;
+  if not found then raise exception 'Out-of-order or inconsistent scan evidence' using errcode='40001'; end if;
+  insert into public.audit_logs(user_id,role,action_performed,record_id,table_name,new_value)
+    values(null,'system','storage_scan_recorded',p_id::text,'marketplace_documents',
+      jsonb_build_object('verdict',applied_verdict,'reported_verdict',p_verdict,'sha256',p_sha256,'version',p_version));
+end;
+$function$;
+
+create or replace function public.marketplace_kyc_document_scan_allows_read(p_document_id uuid,p_version text)
+returns boolean
+language sql stable security definer set search_path=''
+as $function$
+  select (auth.jwt()->>'role')='service_role'
+    and exists(select 1 from public.kyc_documents d
+      where d.id=p_document_id and d.storage_version=p_version
+        and private.marketplace_storage_scan_allows_read(p_document_id,p_version));
+$function$;
+
+revoke all on function public.marketplace_kyc_r2_reserve_upload(uuid,text,text,text,date,text,bigint,text,uuid,boolean) from public,anon,authenticated;
+revoke all on function public.marketplace_kyc_r2_register_upload(uuid,text,text,bigint,text,text) from public,anon,authenticated;
+revoke all on function public.marketplace_kyc_r2_authorize_read(uuid,uuid,text,text) from public,anon,authenticated;
+revoke all on function public.marketplace_kyc_r2_authorize_orphan_delete(uuid,text) from public,anon,authenticated;
+revoke all on function public.marketplace_kyc_r2_cancel_upload(uuid,text) from public,anon,authenticated;
+revoke all on function public.marketplace_kyc_r2_commit_migration(uuid,uuid,text,text,bigint,text) from public,anon,authenticated;
+revoke all on function public.marketplace_kyc_document_scan_allows_read(uuid,text) from public,anon,authenticated;
+grant execute on function public.marketplace_kyc_r2_reserve_upload(uuid,text,text,text,date,text,bigint,text,uuid,boolean) to service_role;
+grant execute on function public.marketplace_kyc_r2_register_upload(uuid,text,text,bigint,text,text) to service_role;
+grant execute on function public.marketplace_kyc_r2_authorize_read(uuid,uuid,text,text) to service_role;
+grant execute on function public.marketplace_kyc_r2_authorize_orphan_delete(uuid,text) to service_role;
+grant execute on function public.marketplace_kyc_r2_cancel_upload(uuid,text) to service_role;
+grant execute on function public.marketplace_kyc_r2_commit_migration(uuid,uuid,text,text,bigint,text) to service_role;
+grant execute on function public.marketplace_kyc_document_scan_allows_read(uuid,text) to service_role;
+
+grant execute on function private.marketplace_kyc_r2_path_valid(uuid,text,text,text) to service_role;
+grant execute on function private.kyc_document_storage_object_exists(uuid,text) to service_role;
+)))
     when 'GOV_ID' then p_document_side is null and p_object_key ~ ('^'||p_user_id::text||'/gov-id-[0-9]{13}\\.(pdf|png|jpe?g)$')
     when 'PAYSLIP' then p_document_side is null and p_object_key ~ ('^'||p_user_id::text||'/payslip-[0-9]{13}\\.(pdf|png|jpe?g)$')
     when 'INTRODUCTORY_LETTER' then p_document_side is null and p_object_key ~ ('^'||p_user_id::text||'/introductory-letter-[0-9]{13}\\.(pdf|png|jpe?g)$')
