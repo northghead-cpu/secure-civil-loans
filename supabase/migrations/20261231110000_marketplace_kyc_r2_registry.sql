@@ -747,12 +747,8 @@ language plpgsql security definer set search_path=''
 as $function$
 declare h public.application_handoffs%rowtype;p public.profiles%rowtype;docs jsonb;fp text;
 begin
-  if (auth.jwt()->>'role') is distinct from 'service_role' then
-    raise exception 'Trusted package source required' using errcode='42501';
-  end if;
-  if clock_timestamp()>='2026-11-30 22:00:00+00' then
-    raise exception 'Pilot ended' using errcode='55000';
-  end if;
+  if (auth.jwt()->>'role') is distinct from 'service_role' then raise exception 'Trusted package source required' using errcode='42501'; end if;
+  if clock_timestamp()>='2026-11-30 22:00:00+00' then raise exception 'Pilot ended' using errcode='55000'; end if;
   select * into h from public.application_handoffs where id=p_handoff_id;
   if not found or h.lender_name is distinct from p_lender_name or h.handshake_transfer_status is distinct from 'accepted'
     or h.status not in ('authorized','preparing','sent_to_lender') or h.authorized_at is null
@@ -769,11 +765,12 @@ begin
     then raise exception 'Preparation rate limit' using errcode='54000'; end if;
     insert into private.kyc_release_nonces(nonce,handoff_id) values(p_nonce,h.id);
   end if;
-  if (select count(*) from public.kyc_documents where user_id=h.user_id and validation_status<>'REJECTED')<>7 then
-    raise exception 'Complete reviewed inventory required' using errcode='55000';
-  end if;
+  if (select count(*) from public.kyc_documents where user_id=h.user_id and validation_status<>'REJECTED')<>7
+  then raise exception 'Complete reviewed inventory required' using errcode='55000'; end if;
+
   if exists(
-    select 1 from public.kyc_documents d
+    select 1
+    from public.kyc_documents d
     left join storage.objects o on o.bucket_id='kyc-documents' and o.name=d.storage_path
     left join private.marketplace_kyc_r2_upload_objects r
       on r.user_id=d.user_id and r.object_key=d.storage_path and r.document_id=d.id
@@ -783,18 +780,20 @@ begin
       and (
         d.validation_status<>'VALID'
         or split_part(d.storage_path,'/',1)<>h.user_id::text
-        or case when d.storage_provider='cloudflare_r2' then
-          d.storage_bucket is distinct from 'riverbanc-marketplace-documents-primary'
-          or d.storage_version is null or d.storage_etag is distinct from d.storage_version
-          or r.status is distinct from 'linked' or r.etag is distinct from d.storage_version
-          or coalesce(r.byte_length,0) not between 1 and 5242880 or r.sha256 is null
-        else
-          d.storage_provider not in ('supabase') or o.id is null
-          or coalesce((o.metadata->>'size')::bigint,0) not between 1 and 5242880
-        end
+        or (
+          case when d.storage_provider='cloudflare_r2' then
+            (d.storage_bucket is distinct from 'riverbanc-marketplace-documents-primary'
+             or d.storage_version is null or d.storage_etag is distinct from d.storage_version
+             or r.status is distinct from 'linked' or r.etag is distinct from d.storage_version
+             or coalesce(r.byte_length,0) not between 1 and 5242880 or r.sha256 is null)
+          else
+            (coalesce(d.storage_provider,'supabase')<>'supabase' or o.id is null
+             or coalesce((o.metadata->>'size')::bigint,0) not between 1 and 5242880)
+          end
+        )
         or s.object_id is null or s.verdict<>'clean'
-        or s.object_version is distinct from case when d.storage_provider='cloudflare_r2' then d.storage_version else o.version end
-        or s.sha256 is distinct from case when d.storage_provider='cloudflare_r2' then r.sha256 else s.sha256 end
+        or s.object_version is distinct from (case when d.storage_provider='cloudflare_r2' then d.storage_version else o.version end)
+        or s.sha256 is distinct from (case when d.storage_provider='cloudflare_r2' then r.sha256 else s.sha256 end)
         or s.definitions_at<clock_timestamp()-interval '48 hours'
       )
   ) then raise exception 'Current clean malware evidence required for every reviewed document' using errcode='55000'; end if;
@@ -817,6 +816,7 @@ begin
   join private.marketplace_storage_scans s
     on s.object_id=case when d.storage_provider='cloudflare_r2' then d.id else o.id end
   where d.user_id=h.user_id and d.validation_status='VALID';
+
   if (select count(*) from jsonb_array_elements(docs)x where x->>'type'='NRC')<>2
     or (select count(*) from jsonb_array_elements(docs)x where x->>'type'='NRC' and x->>'side'='FRONT')<>1
     or (select count(*) from jsonb_array_elements(docs)x where x->>'type'='NRC' and x->>'side'='BACK')<>1
