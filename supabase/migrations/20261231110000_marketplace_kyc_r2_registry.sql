@@ -420,8 +420,10 @@ begin
       where o.bucket_id in ('kyc-documents','payslips','payment-receipts')
         and o.created_at<=p_before and (p_after is null or o.id>p_after)
       union all
-      select d.id,d.storage_bucket as bucket_id,d.storage_path as name,d.storage_version as version,
-        d.updated_at,jsonb_build_object('size',r.byte_length,'sha256',r.sha256,'owner_id',d.user_id) as metadata,d.created_at
+      select d.id,'riverbanc-marketplace-documents-primary'::text as bucket_id,
+        d.storage_path as name,r.etag as version,
+        d.updated_at,jsonb_build_object('size',r.byte_length,'sha256',r.sha256,'owner_id',d.user_id,
+          'document_id',d.id,'document_type',d.document_type,'storage_provider','cloudflare_r2') as metadata,d.created_at
       from public.kyc_documents d
       join private.marketplace_kyc_r2_upload_objects r
         on r.user_id=d.user_id and r.object_key=d.storage_path and r.document_id=d.id
@@ -450,9 +452,9 @@ begin
   select jsonb_build_object('id',o.id,'bucket_id',o.bucket_id,'name',o.name,'version',o.version,'metadata',o.metadata)
     into result from storage.objects o where o.id=p_id and o.bucket_id in ('kyc-documents','payslips','payment-receipts');
   if result is not null then return result; end if;
-  select jsonb_build_object('id',d.id,'bucket_id',d.storage_bucket,'name',d.storage_path,'version',d.storage_version,
+  select jsonb_build_object('id',d.id,'bucket_id','riverbanc-marketplace-documents-primary','name',d.storage_path,'version',r.etag,
     'metadata',jsonb_build_object('size',r.byte_length,'sha256',r.sha256,'owner_id',d.user_id,
-      'document_type',d.document_type,'storage_provider','cloudflare_r2'))
+      'document_id',d.id,'document_type',d.document_type,'storage_provider','cloudflare_r2'))
     into result
   from public.kyc_documents d
   join private.marketplace_kyc_r2_upload_objects r
