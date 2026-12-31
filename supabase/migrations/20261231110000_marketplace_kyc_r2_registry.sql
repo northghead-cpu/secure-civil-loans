@@ -165,11 +165,14 @@ as $function$
       on r.user_id=d.user_id and r.object_key=d.storage_path and r.document_id=d.id
     where (auth.jwt()->>'role')='service_role'
       and d.id=p_document_id and d.user_id=p_user_id
-      and d.storage_provider='cloudflare_r2'
-      and d.storage_bucket='riverbanc-marketplace-documents-primary'
-      and d.storage_path=p_object_key
-      and d.storage_version=p_version and d.storage_etag=p_version
-      and r.status='linked' and r.etag=p_version
+      and d.storage_path=p_object_key and r.etag=p_version
+      and (
+        (d.storage_provider='supabase' and r.status='uploaded' and r.document_id=d.id)
+        or (d.storage_provider='cloudflare_r2'
+          and d.storage_bucket='riverbanc-marketplace-documents-primary'
+          and d.storage_version=p_version and d.storage_etag=p_version
+          and r.status='linked' and r.document_id=d.id)
+      )
   ),jsonb_build_object('authorized',false));
 $function$;
 
@@ -255,9 +258,12 @@ begin
     );
   end if;
   if not exists(select 1 from private.marketplace_kyc_r2_upload_objects r
+    join private.marketplace_storage_scans s on s.object_id=p_document_id
     where r.user_id=p_user_id and r.object_key=p_storage_path and r.document_id=p_document_id
-      and r.status='uploaded' and r.etag=p_etag and r.sha256=p_sha256 and r.byte_length=p_byte_length) then
-    raise exception 'R2 readback evidence does not match KYC source' using errcode='40001';
+      and r.status='uploaded' and r.etag=p_etag and r.sha256=p_sha256 and r.byte_length=p_byte_length
+      and s.object_version=p_etag and s.sha256=p_sha256 and s.verdict='clean'
+      and s.definitions_at>=clock_timestamp()-interval '48 hours') then
+    raise exception 'R2 readback and current clean malware scan evidence required' using errcode='40001';
   end if;
   update public.kyc_documents
   set storage_provider='cloudflare_r2',
@@ -419,8 +425,15 @@ begin
       from public.kyc_documents d
       join private.marketplace_kyc_r2_upload_objects r
         on r.user_id=d.user_id and r.object_key=d.storage_path and r.document_id=d.id
-      where d.storage_provider='cloudflare_r2'
-        and r.status='linked' and r.etag=d.storage_version
+      where r.etag is not null
+        and r.status in ('uploaded','linked')
+        and r.document_id=d.id
+        and (
+          (d.storage_provider='supabase' and r.status='uploaded')
+          or (d.storage_provider='cloudflare_r2' and r.status='linked'
+            and d.storage_bucket='riverbanc-marketplace-documents-primary'
+            and r.etag=d.storage_version)
+        )
         and d.created_at<=p_before and (p_after is null or d.id>p_after)
     ) sources order by id limit 100
   ) q;
@@ -444,8 +457,14 @@ begin
   from public.kyc_documents d
   join private.marketplace_kyc_r2_upload_objects r
     on r.user_id=d.user_id and r.object_key=d.storage_path and r.document_id=d.id
-  where d.id=p_id and d.storage_provider='cloudflare_r2'
-    and r.status='linked' and r.etag=d.storage_version;
+  where d.id=p_id and r.document_id=d.id and r.status in ('uploaded','linked')
+    and r.etag is not null
+    and (
+      (d.storage_provider='supabase' and r.status='uploaded')
+      or (d.storage_provider='cloudflare_r2' and r.status='linked'
+        and d.storage_bucket='riverbanc-marketplace-documents-primary'
+        and r.etag=d.storage_version)
+    );
   return result;
 end;
 $function$;
@@ -469,9 +488,14 @@ begin
     perform 1 from public.kyc_documents d
       join private.marketplace_kyc_r2_upload_objects r
         on r.user_id=d.user_id and r.object_key=d.storage_path and r.document_id=d.id
-      where d.id=p_id and d.storage_provider='cloudflare_r2'
-        and d.storage_bucket='riverbanc-marketplace-documents-primary'
-        and d.storage_version=p_version and r.etag=p_version and r.status='linked'
+      where d.id=p_id and r.etag=p_version
+        and (
+          (d.storage_provider='supabase' and r.status='uploaded')
+          or (d.storage_provider='cloudflare_r2'
+            and d.storage_bucket='riverbanc-marketplace-documents-primary'
+            and d.storage_version=p_version and r.status='linked')
+        )
+        and (p_verdict='error' or r.sha256=p_sha256)
         for share of d,r;
     if not found then raise exception 'Source version changed' using errcode='40001'; end if;
   end if;
@@ -1006,6 +1030,26 @@ end
 $function$;
 revoke all on function private.validate_marketplace_document_share_grant(uuid,text) from public,anon,authenticated;
 grant execute on function private.validate_marketplace_document_share_grant(uuid,text) to service_role;
+
+create or replace function public.marketplace_kyc_r2_scan_ready(
+  p_document_id uuid,p_user_id uuid,p_storage_path text,p_sha256 text,p_byte_length bigint,p_etag text
+) returns boolean
+language sql stable security definer set search_path=''
+as $function$
+  select (auth.jwt()->>'role')='service_role' and exists(
+    select 1 from public.kyc_documents d
+    join private.marketplace_kyc_r2_upload_objects r
+      on r.user_id=d.user_id and r.object_key=d.storage_path and r.document_id=d.id
+    join private.marketplace_storage_scans s on s.object_id=d.id
+    where d.id=p_document_id and d.user_id=p_user_id and d.storage_provider='supabase'
+      and d.storage_path=p_storage_path
+      and r.status='uploaded' and r.etag=p_etag and r.sha256=p_sha256 and r.byte_length=p_byte_length
+      and s.object_version=p_etag and s.sha256=p_sha256 and s.verdict='clean'
+      and s.definitions_at>=clock_timestamp()-interval '48 hours'
+  );
+$function$;
+revoke all on function public.marketplace_kyc_r2_scan_ready(uuid,uuid,text,text,bigint,text) from public,anon,authenticated;
+grant execute on function public.marketplace_kyc_r2_scan_ready(uuid,uuid,text,text,bigint,text) to service_role;
 
 revoke all on function public.marketplace_kyc_r2_reserve_upload(uuid,text,text,text,date,text,bigint,text,uuid,boolean) from public,anon,authenticated;
 revoke all on function public.marketplace_kyc_r2_register_upload(uuid,text,text,bigint,text,text) from public,anon,authenticated;
