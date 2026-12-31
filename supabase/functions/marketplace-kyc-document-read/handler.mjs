@@ -57,7 +57,7 @@ export function makeKycDocumentReadHandler({resolve,scan,readSupabase,readR2}) {
    }
    const bytes=document.storage_provider==="cloudflare_r2"
      ?await readR2(document,source.sha256)
-     :await readSupabase(token,document);
+     :await readSupabase(token,document,source);
    if(!(bytes instanceof Uint8Array)||!bytes.length||bytes.byteLength>10*1024*1024
      ||bytes.byteLength!==source.byte_length)return json(409,{error:"DOCUMENT_SOURCE_CHANGED"},cors);
    const digest=Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256",bytes)),v=>v.toString(16).padStart(2,"0")).join("");
