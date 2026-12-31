@@ -45,16 +45,23 @@ Deno.serve(makeKycDocumentReadHandler({
   const check=await admin.rpc("marketplace_kyc_document_scan_evidence",{
    p_document_id:document.id,p_object_id:objectId,p_version:version
   });
-  return check.error?{allowed:false}:check.data;
+  return check.error?{allowed:false}:{...check.data,object_id:objectId,version};
  },
- async readSupabase(token:string,document:any){
+ async readSupabase(token:string,document:any,source:any){
+  if(!source?.object_id||!source?.version)throw Error("SUPABASE_SOURCE_VERSION_REQUIRED");
   const client=createClient(url,publishable,{
    auth:{persistSession:false,autoRefreshToken:false},
    global:{headers:{Authorization:"Bearer "+token}}
   });
   const {data,error}=await client.storage.from("kyc-documents").download(document.storage_path,{}, {cache:"no-store"});
   if(error||!data||data.size<1||data.size>10*1024*1024)throw Error("SUPABASE_READ_FAILED");
-  return new Uint8Array(await data.arrayBuffer());
+  const bytes=new Uint8Array(await data.arrayBuffer());
+  const latest=await admin.rpc("marketplace_security_source_object",{p_id:source.object_id});
+  if(latest.error||latest.data?.id!==source.object_id||latest.data?.bucket_id!=="kyc-documents"
+    ||latest.data?.name!==document.storage_path||latest.data?.version!==source.version) {
+    throw Error("SUPABASE_SOURCE_VERSION_CHANGED");
+  }
+  return bytes;
  },
  async readR2(document:any,expectedSha256:string){
   const gatewayUrl=Deno.env.get("MARKETPLACE_KYC_GATEWAY_URL")??"";
