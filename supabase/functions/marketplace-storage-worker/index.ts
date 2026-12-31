@@ -45,7 +45,7 @@ Deno.serve(
           storagePath: item.name,
           version: item.version,
           maxBytes: 10 * 1024 * 1024,
-          expectedSha256: typeof item.metadata?.sha256 === "string" ? item.metadata.sha256 : null,
+          expectedSha256: typeof item.metadata?.sha256 === "string" ? item.metadata.sha256 : null,\n          purpose: "scan",
         });
         return result.bytes;
       }
