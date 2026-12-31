@@ -65,6 +65,14 @@ describe("31-record Marketplace KYC R2 migration",()=>{
     expect(()=>assertBusinessMetadataUnchanged(before,after)).not.toThrow();
     expect(()=>assertBusinessMetadataUnchanged(before,{...after,validation_status:"VALID"})).toThrow("KYC_METADATA_CHANGED_VALIDATION_STATUS");
   });
+  it("requires clean scan evidence to match the exact R2 pointer",()=>{
+    const row={...BASE,storage_provider:"cloudflare_r2",storage_bucket:"riverbanc-marketplace-documents-primary",storage_version:"etag",storage_etag:"etag"};
+    const evidence={allowed:true,verdict:"clean",sha256:"a".repeat(64),byte_length:12,scanned_at:new Date().toISOString(),engine_version:"ClamAV synthetic test"};
+    expect(()=>assertCleanScanEvidence(evidence,row,"a".repeat(64),12)).not.toThrow();
+    expect(()=>assertCleanScanEvidence({...evidence,verdict:"infected"},row,"a".repeat(64),12)).toThrow("R2_CLEAN_SCAN_EVIDENCE_INVALID");
+    expect(()=>assertCleanScanEvidence({...evidence,sha256:"b".repeat(64)},row,"a".repeat(64),12)).toThrow("R2_CLEAN_SCAN_EVIDENCE_INVALID");
+    expect(()=>assertCleanScanEvidence({...evidence,scanned_at:"2020-01-01T00:00:00Z"},row,"a".repeat(64),12)).toThrow("R2_CLEAN_SCAN_EVIDENCE_STALE");
+  });
   it("requires R2 read-back to match exact id, version, checksum and byte length",()=>{
     const row={...BASE,storage_provider:"cloudflare_r2",storage_version:"etag"};
     const good={document_id:row.id,version:"etag",sha256:"a".repeat(64),byte_length:12,verified:true};
