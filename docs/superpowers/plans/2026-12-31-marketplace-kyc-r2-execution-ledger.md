@@ -76,3 +76,37 @@ Base: main
 - No KYC document was copied, scanned, deleted or migrated. The 31 registered records remain Supabase-backed, and the 105 unreferenced Supabase objects remain untouched.
 - The financial-analysis cron was not enabled or otherwise modified.
 - Production rollout remains blocked until all branch CI, SQL execution against a non-production database, secret/deployment configuration, authenticated Worker/Edge Function integration tests and the 31-object dry-run verification are complete.
+
+## 2026-12-31 continuation checkpoint (post-merge follow-up: c7f7c8f0)
+
+### Integration state
+- PR #141 was merged to `main`; merge commit: `5de5c605b92fc1e090e127957a97d3ac17d2da38`.
+- The later financial-analysis RPC correction is tracked in follow-up draft PR #142 against `main`; current branch head at this checkpoint: `c7f7c8f09f4e5cc580fd2cf2e59fc4b0900b8468`.
+- PR #142's net diff is limited to two source RPC name substitutions in `analyse-financial-documents/index.ts` and the corrected pre-migration preflight SQL. The final source file preserves the full analysis pipeline; both source metadata lookup and source-version revalidation use `public.marketplace_storage_worker_source_object`.
+- Production schema inspection confirmed the delegated private functions have the exact expected signatures and results: source page and source object return `jsonb`; scan recorder returns `void`. All three private functions are executable by service_role and not executable by anon/authenticated.
+- The preflight SQL was corrected to avoid referencing the not-yet-created R2 registry table. It now reads only existing production tables and was executed read-only against production successfully.
+
+### Production preflight evidence
+- Project status: `ACTIVE_HEALTHY`; PostgreSQL 17.6.1.
+- R2 registry table `private.marketplace_kyc_r2_upload_objects` is absent, confirming the proposed migration has not been applied. Existing `private.marketplace_storage_scans` is present with columns `object_id, object_version, sha256, verdict, engine_version, definitions_at, scanned_at`.
+- Registered KYC inventory: 31 documents; all 31 Supabase-backed; 24 VALID, 1 PENDING, 6 REJECTED, 0 REVIEW.
+- All 31 registered Supabase sources exist and have byte lengths within the configured 5 MiB cap. Source byte-length range: 18,377 to 1,689,726 bytes; total: 12,543,819 bytes.
+- Owner-path mismatches: 0. Duplicate registered storage paths: 0.
+- Supabase bucket object count: 136; unreferenced objects: 105. The 105 unreferenced objects are explicitly excluded from migration scope.
+- The migration ledger currently ends at `20261231090531`; `20261217130000` remains absent. Do not backfill the missing historical version. Keep the forward-only, object-by-object reconciliation requirement.
+
+### Current checks on c7f7c8f0
+- Financial-document analysis workflow passed, including its Deno check.
+- Handshake Edge Function type-check passed; web build and unit tests were still running at the time of this checkpoint.
+- Direct Customer Sheets workflow passed.
+- Main CI Vitest/regression/typecheck/lint/build jobs were still running at the time of this checkpoint; the production dependency audit failed with the pre-existing 35 advisories (2 critical, 12 high, 18 moderate, 3 low). Secret scan passed.
+- No independent reviewer submission or review comments have been recorded for PR #142.
+- The connector-only environment does not provide the local `gh` CLI/Python reviewer profile required by the dedicated gh-review-loop helper. Do not claim that helper ran.
+
+### Production boundary remains unchanged
+- No production migration applied; no registry table created.
+- No Edge Function or Cloudflare Worker deployed; no secrets/service token provisioned.
+- No KYC documents copied, scanned, deleted or migrated.
+- No KYC pointer or validation state changed.
+- Financial-analysis cron remains unchanged.
+- Remaining gates: complete current CI; resolve or explicitly disposition the dependency audit before release; obtain independent review; test migration SQL on a non-production database; configure and verify Edge/Worker secrets and deployment; run authenticated end-to-end tests; execute the 31-record dry-run with read-back, clean-scan and source-retention evidence. Production migration remains locked until all gates pass.
