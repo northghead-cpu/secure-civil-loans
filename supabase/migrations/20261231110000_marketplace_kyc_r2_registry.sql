@@ -157,9 +157,31 @@ create or replace function public.marketplace_kyc_r2_authorize_read(
 language sql stable security definer set search_path=''
 as $function$
   select coalesce((
-    select jsonb_build_object(
-      'authorized',true,'sha256',r.sha256,'byte_length',r.byte_length
-    )
+    select jsonb_build_object('authorized',true,'sha256',r.sha256,'byte_length',r.byte_length)
+    from public.kyc_documents d
+    join private.marketplace_kyc_r2_upload_objects r
+      on r.user_id=d.user_id and r.object_key=d.storage_path and r.document_id=d.id
+    join private.marketplace_storage_scans s on s.object_id=d.id
+    where (auth.jwt()->>'role')='service_role'
+      and d.id=p_document_id and d.user_id=p_user_id
+      and d.storage_provider='cloudflare_r2'
+      and d.storage_bucket='riverbanc-marketplace-documents-primary'
+      and d.storage_path=p_object_key
+      and d.storage_version=p_version and d.storage_etag=p_version
+      and r.status='linked' and r.etag=p_version
+      and s.object_version=p_version and s.sha256=r.sha256 and s.verdict='clean'
+      and s.definitions_at>=clock_timestamp()-interval '48 hours'
+      and s.definitions_at<=clock_timestamp()+interval '5 minutes'
+  ),jsonb_build_object('authorized',false));
+$function$;
+
+create or replace function public.marketplace_kyc_r2_authorize_scan_read(
+  p_document_id uuid,p_user_id uuid,p_object_key text,p_version text
+) returns jsonb
+language sql stable security definer set search_path=''
+as $function$
+  select coalesce((
+    select jsonb_build_object('authorized',true,'sha256',r.sha256,'byte_length',r.byte_length)
     from public.kyc_documents d
     join private.marketplace_kyc_r2_upload_objects r
       on r.user_id=d.user_id and r.object_key=d.storage_path and r.document_id=d.id
@@ -167,14 +189,18 @@ as $function$
       and d.id=p_document_id and d.user_id=p_user_id
       and d.storage_path=p_object_key and r.etag=p_version
       and (
-        (d.storage_provider='supabase' and r.status='uploaded' and r.document_id=d.id)
+        (coalesce(d.storage_provider,'supabase')='supabase' and r.status='uploaded')
         or (d.storage_provider='cloudflare_r2'
           and d.storage_bucket='riverbanc-marketplace-documents-primary'
           and d.storage_version=p_version and d.storage_etag=p_version
-          and r.status='linked' and r.document_id=d.id)
+          and r.status='linked')
       )
+      and r.sha256 is not null and r.byte_length between 1 and 5242880
   ),jsonb_build_object('authorized',false));
 $function$;
+
+revoke all on function public.marketplace_kyc_r2_authorize_scan_read(uuid,uuid,text,text) from public,anon,authenticated;
+grant execute on function public.marketplace_kyc_r2_authorize_scan_read(uuid,uuid,text,text) to service_role;
 
 create or replace function public.marketplace_kyc_r2_authorize_verify(
   p_document_id uuid,p_user_id uuid,p_object_key text,p_version text
@@ -1069,6 +1095,8 @@ revoke all on function public.marketplace_kyc_r2_reserve_upload(uuid,text,text,t
 revoke all on function public.marketplace_kyc_r2_register_upload(uuid,text,text,bigint,text,text) from public,anon,authenticated;
 revoke all on function public.marketplace_kyc_r2_authorize_verify(uuid,uuid,text,text) from public,anon,authenticated;
 grant execute on function public.marketplace_kyc_r2_authorize_verify(uuid,uuid,text,text) to service_role;
+revoke all on function public.marketplace_kyc_r2_authorize_scan_read(uuid,uuid,text,text) from public,anon,authenticated;
+grant execute on function public.marketplace_kyc_r2_authorize_scan_read(uuid,uuid,text,text) to service_role;
 revoke all on function public.marketplace_kyc_r2_authorize_read(uuid,uuid,text,text) from public,anon,authenticated;
 revoke all on function public.marketplace_kyc_r2_authorize_orphan_delete(uuid,text) from public,anon,authenticated;
 revoke all on function public.marketplace_kyc_r2_cancel_upload(uuid,text) from public,anon,authenticated;
