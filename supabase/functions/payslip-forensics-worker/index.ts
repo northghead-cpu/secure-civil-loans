@@ -16,7 +16,7 @@ Deno.serve(async(req)=>{
  if(req.headers.has('origin'))return reply(403,{error:'SERVER_ONLY'});
  if(req.method!=='POST')return reply(405,{error:'POST_REQUIRED'});
  if(!TOKEN.test(workerToken))return reply(503,{error:'WORKER_NOT_CONFIGURED'});
- const token=req.headers.get('authorization')?.match(/^Bearer (\\S+)$/)?.[1]??'';
+ const token=req.headers.get('authorization')?.match(/^Bearer (\S+)$/)?.[1]??'';
  if(!validWorkerToken(token,workerToken))return reply(401,{error:'INVALID_WORKER_IDENTITY'});
  try{
   if(req.headers.get('content-type')?.split(';')[0]!=='application/json')return reply(415,{error:'JSON_REQUIRED'});
