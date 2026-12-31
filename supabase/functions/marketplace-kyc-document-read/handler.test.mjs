@@ -1,10 +1,11 @@
 import {afterEach,describe,it,expect,vi} from "vitest";
+import {createHash} from "node:crypto";
 import {makeKycDocumentReadHandler} from "./handler.mjs";
 const OWNER="f3090000-0000-4000-8000-000000000001";
 const DOC="f3090000-0000-4000-8000-000000000002";
 const TOKEN="synthetic-user-jwt-for-tests";
 const PDF=new TextEncoder().encode("%PDF-1.7\\n%%EOF\\n");
-const digest="a".repeat(64);
+const digest=createHash("sha256").update(PDF).digest("hex");
 function request(body={},token=TOKEN,headers={}){return new Request("https://edge.test/",{
  method:"POST",headers:{authorization:"Bearer "+token,"content-type":"application/json",...headers},body:JSON.stringify(body)
 });}
