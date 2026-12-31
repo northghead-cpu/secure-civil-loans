@@ -24,7 +24,7 @@ async function marketplaceRegistry(env,body){
 }
 async function marketplaceReadBody(request,limit){
  const length=request.headers.get("content-length");
- if(length!==null&&(!/^\\d+$/.test(length)||Number(length)>limit))throw Error("SIZE_LIMIT");
+ if(length!==null&&(!/^\d+$/.test(length)||Number(length)>limit))throw Error("SIZE_LIMIT");
  const reader=request.body?.getReader();if(!reader)throw Error("EMPTY_BODY");
  const chunks=[];let size=0;
  try{for(;;){const{done,value}=await reader.read();if(done)break;size+=value.byteLength;if(size>limit)throw Error("SIZE_LIMIT");chunks.push(value)}}finally{await reader.cancel().catch(()=>{})}
@@ -40,7 +40,7 @@ async function marketplaceSha256(bytes){return Array.from(new Uint8Array(await c
 function marketplaceValidKey(owner,key){
  return typeof owner==="string"&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(owner)
   &&typeof key==="string"&&key.startsWith(owner+"/")&&key.length<=512&&!key.includes("..")
-  &&key.split("/").length===2&&/^(nrc-front|nrc-back|gov-id|payslip|introductory-letter|bank-statement)-[0-9]{13}\\.(pdf|png|jpe?g)$/.test(key.split("/")[1]);
+  &&key.split("/").length===2&&/^(nrc|nrc-front|nrc-back|gov-id|payslip|introductory-letter|bank-statement)-[0-9]{13}\.(pdf|png|jpe?g)$/.test(key.split("/")[1]);
 }
 async function marketplaceRoute(request,env,url,corsHeaders){
  const token=env.MARKETPLACE_KYC_SERVICE_TOKEN;
@@ -53,27 +53,41 @@ async function marketplaceRoute(request,env,url,corsHeaders){
  let body;try{body=JSON.parse(new TextDecoder().decode(await marketplaceReadBody(request,7*1024*1024)))}catch(error){return json({error:error.message==="SIZE_LIMIT"?"REQUEST_TOO_LARGE":"INVALID_REQUEST"},error.message==="SIZE_LIMIT"?413:400,corsHeaders)}
  try{
   if(url.pathname==="/marketplace/upload"){
-   const {owner_id,document_type,content_type,storage_path,bytes_base64,pay_period,document_side}=body;
+   const {owner_id,document_type,content_type,storage_path,bytes_base64,pay_period,document_side,document_id,migration}=body;
    if(!marketplaceValidKey(owner_id,storage_path)||!["NRC","GOV_ID","PAYSLIP","INTRODUCTORY_LETTER","BANK_STATEMENT"].includes(document_type)||!["application/pdf","image/jpeg","image/png"].includes(content_type)||typeof bytes_base64!=="string"||bytes_base64.length>Math.ceil(5*1024*1024*4/3)+4)return json({error:"INVALID_UPLOAD"},400,corsHeaders);
-   if(document_type==="PAYSLIP"?!/^\\d{4}-(0[1-9]|1[0-2])-01$/.test(pay_period||""):pay_period!=null)return json({error:"INVALID_PAY_PERIOD"},400,corsHeaders);
+   if(document_type==="PAYSLIP"?(pay_period!=null&&!/^\d{4}-(0[1-9]|1[0-2])-01$/.test(pay_period)):pay_period!=null)return json({error:"INVALID_PAY_PERIOD"},400,corsHeaders);
    if(document_type==="NRC"?!["FRONT","BACK"].includes(document_side):document_side!=null)return json({error:"INVALID_DOCUMENT_SIDE"},400,corsHeaders);
    let bytes;try{const binary=atob(bytes_base64);bytes=Uint8Array.from(binary,c=>c.charCodeAt(0));}catch{return json({error:"INVALID_BASE64"},400,corsHeaders)}
    if(!bytes.length||bytes.length>5*1024*1024)return json({error:"DOCUMENT_SIZE_LIMIT"},413,corsHeaders);
    if(!marketplaceValidContent(bytes,content_type))return json({error:"INVALID_DOCUMENT_CONTENT"},422,corsHeaders);
    const digest=await marketplaceSha256(bytes);
-   const reservation=await marketplaceRegistry(env,{action:"authorize-upload",owner_id,document_type,document_side:document_side??null,storage_path,pay_period:pay_period??null,content_type,byte_length:bytes.length,sha256:digest});
+   const isMigration=migration===true&&typeof document_id==="string";\n   if(migration===true&&!isMigration)return json({error:"INVALID_MIGRATION_REFERENCE"},400,corsHeaders);\n   const reservation=await marketplaceRegistry(env,{action:"authorize-upload",owner_id,document_type,document_side:document_side??null,storage_path,pay_period:pay_period??null,content_type,byte_length:bytes.length,sha256:digest,document_id:isMigration?document_id:null,migration:isMigration});
    if(reservation?.authorized!==true)return json({error:"UPLOAD_NOT_AUTHORIZED"},403,corsHeaders);
-   let stored;
+   let created=false;
    try{
-    stored=await env.MOBILE_DOCUMENTS.put(storage_path,bytes,{onlyIf:{etagDoesNotMatch:"*"},httpMetadata:{contentType:content_type,cacheControl:"private, no-store"},customMetadata:{owner_id,document_type,document_side:document_side??"",pay_period:pay_period??"",storage_path,sha256:digest,scan_status:"pending"}});
-    const check=await env.MOBILE_DOCUMENTS.get(storage_path);
-    if(!check||check.etag!==stored.etag||check.size!==bytes.length)throw Error("R2_READBACK_MISMATCH");
+    let check=await env.MOBILE_DOCUMENTS.get(storage_path);
+    if(check){
+     if(check.customMetadata?.owner_id!==owner_id||check.customMetadata?.storage_path!==storage_path
+       ||check.customMetadata?.sha256!==digest||check.customMetadata?.document_id!==(document_id||"")
+       ||check.size!==bytes.length)throw Error("R2_KEY_ALREADY_EXISTS");
+    }else{
+     const stored=await env.MOBILE_DOCUMENTS.put(storage_path,bytes,{onlyIf:{etagDoesNotMatch:"*"},httpMetadata:{contentType:content_type,cacheControl:"private, no-store"},customMetadata:{owner_id,document_type,document_side:document_side??"",pay_period:pay_period??"",storage_path,document_id:document_id||"",sha256:digest,scan_status:"pending"}});
+     created=!!stored;
+     check=await env.MOBILE_DOCUMENTS.get(storage_path);
+     if(!check)throw Error("R2_READBACK_MISSING");
+     if(check.customMetadata?.owner_id!==owner_id||check.customMetadata?.sha256!==digest
+       ||check.customMetadata?.document_id!==(document_id||"")||check.size!==bytes.length)throw Error("R2_KEY_ALREADY_EXISTS");
+    }
+    if(!check||check.size!==bytes.length)throw Error("R2_READBACK_MISMATCH");
     const readback=new Uint8Array(await check.arrayBuffer());
     if(await marketplaceSha256(readback)!==digest)throw Error("R2_READBACK_MISMATCH");
+    const latest=await env.MOBILE_DOCUMENTS.head(storage_path);
+    if(!latest||latest.etag!==check.etag)throw Error("R2_VERSION_CHANGED");
     await marketplaceRegistry(env,{action:"register-upload",owner_id,document_type,document_side:document_side??null,storage_path,pay_period:pay_period??null,content_type,byte_length:bytes.length,etag:check.etag,sha256:digest});
     return json({path:storage_path,storage_provider:"cloudflare_r2",storage_bucket:"riverbanc-marketplace-documents-primary",storage_version:check.etag,storage_etag:check.etag,sha256:digest,size:bytes.length},201,corsHeaders);
    }catch(error){
-    if(stored)await env.MOBILE_DOCUMENTS.delete(storage_path).catch(()=>{});
+    if(created)await env.MOBILE_DOCUMENTS.delete(storage_path).catch(()=>{});
+    await marketplaceRegistry(env,{action:"cancel-upload",owner_id,storage_path}).catch(()=>{});
     throw error;
    }
   }
