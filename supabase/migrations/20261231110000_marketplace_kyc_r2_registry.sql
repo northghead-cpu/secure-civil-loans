@@ -169,6 +169,26 @@ as $function$
   );
 $function$;
 
+create or replace function public.marketplace_kyc_r2_authorize_verify(
+  p_document_id uuid,p_user_id uuid,p_object_key text,p_version text
+) returns boolean
+language sql stable security definer set search_path=''
+as $function$
+  select (auth.jwt()->>'role')='service_role' and exists(
+    select 1 from public.kyc_documents d
+    join private.marketplace_kyc_r2_upload_objects r
+      on r.user_id=d.user_id and r.object_key=d.storage_path and r.document_id=d.id
+    where d.id=p_document_id and d.user_id=p_user_id and d.storage_path=p_object_key
+      and r.etag=p_version
+      and (
+        (d.storage_provider='supabase' and r.status='uploaded')
+        or (d.storage_provider='cloudflare_r2'
+          and d.storage_bucket='riverbanc-marketplace-documents-primary'
+          and d.storage_version=p_version and d.storage_etag=p_version and r.status='linked')
+      )
+  );
+$function$;
+
 create or replace function public.marketplace_kyc_r2_authorize_orphan_delete(
   p_user_id uuid,p_object_key text
 ) returns table(authorized boolean,is_linked boolean)
@@ -540,6 +560,8 @@ grant execute on function public.marketplace_kyc_document_scan_evidence(uuid,uui
 
 revoke all on function public.marketplace_kyc_r2_reserve_upload(uuid,text,text,text,date,text,bigint,text,uuid,boolean) from public,anon,authenticated;
 revoke all on function public.marketplace_kyc_r2_register_upload(uuid,text,text,bigint,text,text) from public,anon,authenticated;
+revoke all on function public.marketplace_kyc_r2_authorize_verify(uuid,uuid,text,text) from public,anon,authenticated;
+grant execute on function public.marketplace_kyc_r2_authorize_verify(uuid,uuid,text,text) to service_role;
 revoke all on function public.marketplace_kyc_r2_authorize_read(uuid,uuid,text,text) from public,anon,authenticated;
 revoke all on function public.marketplace_kyc_r2_authorize_orphan_delete(uuid,text) from public,anon,authenticated;
 revoke all on function public.marketplace_kyc_r2_cancel_upload(uuid,text) from public,anon,authenticated;
