@@ -9,7 +9,7 @@
     "build:dev": "vite build --mode development",
     "lint": "eslint .",
     "preview": "vite preview",
-    "test": "vitest run",
+    "test": "vitest run && node scripts/test-admin-assisted-application-underwriting.mjs",
     "test:watch": "vitest",
     "test:db-ui": "node scripts/test-ui-database.mjs",
     "test:storage-security": "node scripts/test-marketplace-storage.mjs",
