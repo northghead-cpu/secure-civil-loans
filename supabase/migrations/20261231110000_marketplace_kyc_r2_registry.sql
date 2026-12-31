@@ -1091,6 +1091,159 @@ $function$;
 revoke all on function public.marketplace_kyc_r2_scan_ready(uuid,uuid,text,text,bigint,text) from public,anon,authenticated;
 grant execute on function public.marketplace_kyc_r2_scan_ready(uuid,uuid,text,text,bigint,text) to service_role;
 
+create or replace function private.payslip_forensics_current_source(
+  p_document_id uuid,p_storage_path text
+) returns jsonb
+language sql stable security definer set search_path=''
+as $function$
+  select source_record
+  from (
+    select jsonb_build_object(
+      'id',o.id,'document_id',d.id,'owner_id',d.user_id,'path',d.storage_path,
+      'provider','supabase','bucket','kyc-documents','version',o.version,
+      'size',coalesce((o.metadata->>'size')::bigint,0),'sha256',s.sha256
+    ) as source_record
+    from public.kyc_documents d
+    join storage.objects o on o.bucket_id='kyc-documents' and o.name=d.storage_path
+    join private.marketplace_storage_scans s on s.object_id=o.id
+    where d.id=p_document_id and d.document_type='PAYSLIP' and d.storage_path=p_storage_path
+      and coalesce(d.storage_provider,'supabase')='supabase'
+      and split_part(d.storage_path,'/',1)=d.user_id::text
+      and coalesce((o.metadata->>'size')::bigint,0) between 1 and 5242880
+      and s.object_version=o.version and s.verdict='clean'
+      and s.sha256 ~ '^[0-9a-f]{64}$'
+      and s.definitions_at>=clock_timestamp()-interval '48 hours'
+      and s.definitions_at<=clock_timestamp()+interval '5 minutes'
+    union all
+    select jsonb_build_object(
+      'id',d.id,'document_id',d.id,'owner_id',d.user_id,'path',d.storage_path,
+      'provider','cloudflare_r2','bucket',d.storage_bucket,'version',d.storage_version,
+      'size',r.byte_length,'sha256',r.sha256
+    ) as source_record
+    from public.kyc_documents d
+    join private.marketplace_kyc_r2_upload_objects r
+      on r.user_id=d.user_id and r.object_key=d.storage_path and r.document_id=d.id
+    join private.marketplace_storage_scans s on s.object_id=d.id
+    where d.id=p_document_id and d.document_type='PAYSLIP' and d.storage_path=p_storage_path
+      and d.storage_provider='cloudflare_r2'
+      and d.storage_bucket='riverbanc-marketplace-documents-primary'
+      and split_part(d.storage_path,'/',1)=d.user_id::text
+      and d.storage_version=d.storage_etag and d.storage_version=r.etag
+      and r.status='linked' and r.byte_length between 1 and 5242880
+      and r.sha256 ~ '^[0-9a-f]{64}$'
+      and s.object_version=d.storage_version and s.sha256=r.sha256 and s.verdict='clean'
+      and s.definitions_at>=clock_timestamp()-interval '48 hours'
+      and s.definitions_at<=clock_timestamp()+interval '5 minutes'
+  ) sources
+  limit 1;
+$function$;
+revoke all on function private.payslip_forensics_current_source(uuid,text) from public,anon,authenticated;
+grant execute on function private.payslip_forensics_current_source(uuid,text) to service_role;
+
+create or replace function public.payslip_forensics_worker(
+  p_action text,p_job_id uuid default null,p_lease uuid default null,p_result jsonb default null
+) returns jsonb
+language plpgsql security definer set search_path=''
+as $function$
+declare
+  j private.payslip_forensics_jobs;
+  source jsonb;
+begin
+  if coalesce(auth.jwt()->>'role','')<>'service_role' then
+    raise exception 'Worker only' using errcode='42501';
+  end if;
+  if p_action='claim' then
+    update private.payslip_forensics_jobs
+    set status='error',lease=null,lease_until=null
+    where status='processing' and lease_until<now() and attempts>=3;
+
+    select candidate.* into j
+    from private.payslip_forensics_jobs candidate
+    where (candidate.status='pending'
+      or (candidate.status='processing' and candidate.lease_until<now() and candidate.attempts<3))
+      and private.payslip_forensics_current_source(candidate.document_id,candidate.storage_path) is not null
+    order by candidate.created_at
+    for update skip locked
+    limit 1;
+    if not found then return null; end if;
+
+    source:=private.payslip_forensics_current_source(j.document_id,j.storage_path);
+    if source is null then return null; end if;
+    update private.payslip_forensics_jobs
+    set status='processing',attempts=attempts+1,lease=gen_random_uuid(),
+      lease_until=now()+interval '10 minutes',
+      source_id=(source->>'id')::uuid,source_version=source->>'version'
+    where id=j.id
+    returning * into j;
+    return jsonb_build_object('id',j.id,'lease',j.lease);
+  end if;
+
+  select * into j from private.payslip_forensics_jobs
+  where id=p_job_id and lease=p_lease and status='processing' and lease_until>now()
+  for update;
+  if not found then raise exception 'Lease unavailable'; end if;
+
+  source:=private.payslip_forensics_current_source(j.document_id,j.storage_path);
+  if source is null or (source->>'id')::uuid is distinct from j.source_id
+    or source->>'version' is distinct from j.source_version then
+    raise exception 'Source changed' using errcode='40001';
+  end if;
+
+  if p_action='read' then
+    return source;
+  elsif p_action='complete' then
+    if p_result is null
+      or coalesce(p_result->>'status','') not in ('review_required','no_indicators_detected','error')
+      or coalesce(p_result->>'sha256','') !~ '^[0-9a-f]{64}$'
+      or p_result->>'sha256' is distinct from source->>'sha256'
+      or coalesce(p_result->'authenticity_verified','null'::jsonb)<>'false'::jsonb
+      or jsonb_typeof(p_result->'findings') is distinct from 'array'
+      or jsonb_array_length(p_result->'findings')>100
+      or octet_length(p_result::text)>32768 then
+      raise exception 'Invalid result' using errcode='22023';
+    end if;
+    update private.payslip_forensics_jobs
+    set status=p_result->>'status',sha256=p_result->>'sha256',result=p_result,
+      checked_at=now(),lease=null,lease_until=null
+    where id=j.id;
+    return jsonb_build_object('recorded',true);
+  end if;
+  raise exception 'Invalid action' using errcode='22023';
+end;
+$function$;
+revoke all on function public.payslip_forensics_worker(text,uuid,uuid,jsonb) from public,anon,authenticated;
+grant execute on function public.payslip_forensics_worker(text,uuid,uuid,jsonb) to service_role;
+
+create or replace function public.get_payslip_forensics(p_document_id uuid)
+returns jsonb
+language plpgsql security definer set search_path=''
+as $function$
+declare
+  j private.payslip_forensics_jobs;
+  d public.kyc_documents;
+  source jsonb;
+begin
+  perform private.require_interactive_session();
+  if not(private.has_role('admin') or private.has_role('super_admin')) then
+    raise exception 'Staff review required' using errcode='42501';
+  end if;
+  select * into d from public.kyc_documents where id=p_document_id and document_type='PAYSLIP';
+  if not found then raise exception 'Payslip unavailable'; end if;
+  select * into j from private.payslip_forensics_jobs
+    where document_id=d.id and storage_path=d.storage_path;
+  if not found then return jsonb_build_object('status','not_checked'); end if;
+  source:=private.payslip_forensics_current_source(d.id,d.storage_path);
+  if j.source_id is not null and (source is null
+    or (source->>'id')::uuid is distinct from j.source_id
+    or source->>'version' is distinct from j.source_version) then
+    return jsonb_build_object('status','stale','checked_at',j.checked_at);
+  end if;
+  return jsonb_build_object('status',j.status,'checked_at',j.checked_at,'result',j.result);
+end;
+$function$;
+revoke all on function public.get_payslip_forensics(uuid) from public,anon;
+grant execute on function public.get_payslip_forensics(uuid) to authenticated;
+
 revoke all on function public.marketplace_kyc_r2_reserve_upload(uuid,text,text,text,date,text,bigint,text,uuid,boolean) from public,anon,authenticated;
 revoke all on function public.marketplace_kyc_r2_register_upload(uuid,text,text,bigint,text,text) from public,anon,authenticated;
 revoke all on function public.marketplace_kyc_r2_authorize_verify(uuid,uuid,text,text) from public,anon,authenticated;
