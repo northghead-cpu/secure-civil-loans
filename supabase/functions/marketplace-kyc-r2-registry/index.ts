@@ -108,6 +108,20 @@ async function runAction(db: SupabaseClient, body: Record<string, unknown>) {
     });
     return { status: 200, body: { authorized: !error && data === true } };
   }
+  if (action === "authorize-verify") {
+    const documentId = uuid(body.document_id);
+    const owner = uuid(body.owner_id);
+    const key = text(body.storage_path);
+    const version = text(body.version, 128);
+    if (!documentId || !owner || !key || !version) return { status: 400, body: { error: "INVALID_DOCUMENT_REFERENCE" } };
+    const { data, error } = await db.rpc("marketplace_kyc_r2_authorize_verify", {
+      p_document_id: documentId,
+      p_user_id: owner,
+      p_object_key: key,
+      p_version: version,
+    });
+    return { status: 200, body: { authorized: !error && data === true } };
+  }
   if (action === "authorize-orphan-delete") {
     const owner = uuid(body.owner_id);
     const key = text(body.storage_path);
