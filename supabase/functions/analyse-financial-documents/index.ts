@@ -2,7 +2,7 @@ import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createClient, type SupabaseClient } from "npm:@supabase/supabase-js@2.50.0";
 import { extractText, getDocumentProxy } from "npm:unpdf@2.2.1";
 import { analyseDocuments, readPayrollLayout } from "./analysis.mjs";
-import { readR2KycDocument } from "../_shared/marketplace-r2.ts";
+import { readR2KycDocument, sha256Hex } from "../_shared/marketplace-r2.ts";
 import {
   selectFinancialDocuments,
   markPreliminaryAnalysis,
@@ -15,9 +15,6 @@ const json = (status: number, data: unknown) =>
       "Cache-Control": "no-store",
     },
   });
-const hex = (b: ArrayBuffer) =>
-  [...new Uint8Array(b)].map((v) => v.toString(16).padStart(2, "0")).join("");
-
 const PARSER_VERSION = "unpdf-2.2.1+payroll-layout-v1";
 const CALCULATION_VERSION = "analysis-mjs-v1";
 const captureSourceMetadata = async (
@@ -27,14 +24,14 @@ const captureSourceMetadata = async (
   const byId = new Map<string, Record<string, any>>();
   const supabaseDocs = documents.filter((document) => (document.storage_provider ?? "supabase") === "supabase");
   const r2Docs = documents.filter((document) => document.storage_provider === "cloudflare_r2");
-  const folders = new Map<string, Array<{ id: string; name: string }>>();
+  const folders = new Map<string, Array<{ id: string; name: string; path: string }>>();
   for (const document of supabaseDocs) {
     const slash = document.storage_path.lastIndexOf("/");
     const folder = document.storage_path.slice(0, slash);
     const name = document.storage_path.slice(slash + 1);
     if (!folder || !name) throw Error("DOCUMENT_PATH_BINDING_FAILED");
     const entries = folders.get(folder) ?? [];
-    entries.push({ id: document.id, name });
+    entries.push({ id: document.id, name, path: document.storage_path });
     folders.set(folder, entries);
   }
   for (const [folder, expected] of folders) {
@@ -46,7 +43,7 @@ const captureSourceMetadata = async (
       const sourceObject = await db.rpc("marketplace_security_source_object", { p_id: object.id });
       if (sourceObject.error || sourceObject.data?.id !== object.id
         || sourceObject.data?.bucket_id !== "kyc-documents"
-        || sourceObject.data?.name !== documentPathFor(folder, item.name)
+        || sourceObject.data?.name !== item.path
         || typeof sourceObject.data?.version !== "string" || !sourceObject.data.version) {
         throw Error("DOCUMENT_METADATA_UNAVAILABLE");
       }
@@ -240,7 +237,7 @@ Deno.serve(async (req: Request) => {
         }
       }
       if (bytes.byteLength > 12 * 1024 * 1024) throw Error("DOCUMENT_TOO_LARGE");
-      const sha256 = hex(await crypto.subtle.digest("SHA-256", bytes));
+      const sha256 = await sha256Hex(bytes);
       if (sha256 !== source.sha256) throw Error("DOCUMENT_SOURCE_INTEGRITY_FAILED");
       try {
         const pdf = await getDocumentProxy(bytes, {

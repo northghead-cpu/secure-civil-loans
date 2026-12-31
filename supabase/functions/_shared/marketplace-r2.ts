@@ -24,8 +24,14 @@ function validGatewayUrl(value: string): boolean {
     return false;
   }
 }
+function arrayBufferFor(bytes: Uint8Array): ArrayBuffer {
+  const copy = new Uint8Array(bytes.byteLength);
+  copy.set(bytes);
+  return copy.buffer;
+}
+
 export function sha256Hex(bytes: Uint8Array): Promise<string> {
-  return crypto.subtle.digest("SHA-256", bytes).then((digest) =>
+  return crypto.subtle.digest("SHA-256", arrayBufferFor(bytes)).then((digest) =>
     Array.from(new Uint8Array(digest), (value) => value.toString(16).padStart(2, "0")).join("")
   );
 }
