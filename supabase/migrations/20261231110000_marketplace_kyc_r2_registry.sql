@@ -610,6 +610,44 @@ $function$;
 revoke all on function public.marketplace_kyc_document_scan_evidence(uuid,uuid,text) from public,anon,authenticated;
 grant execute on function public.marketplace_kyc_document_scan_evidence(uuid,uuid,text) to service_role;
 
+create or replace function private.financial_assessment_evidence_source_matches(
+  p_document_id uuid,p_user_id uuid,p_object_id uuid,p_version text,p_sha256 text,
+  p_document_type text,p_pay_period date,p_validation_status text
+) returns boolean
+language sql stable security definer set search_path=''
+as $function$
+  select exists(
+    select 1 from public.kyc_documents d
+    where d.id=p_document_id and d.user_id=p_user_id
+      and d.document_type=p_document_type and d.pay_period is not distinct from p_pay_period
+      and d.validation_status=p_validation_status and d.storage_path like p_user_id::text||'/%'
+      and p_validation_status in ('VALID','PENDING')
+      and (
+        (d.storage_provider='supabase' and exists(
+          select 1 from storage.objects o
+          join private.marketplace_storage_scans s on s.object_id=o.id
+          where o.id=p_object_id and o.bucket_id='kyc-documents'
+            and o.name=d.storage_path and o.version=p_version
+            and s.object_version=o.version and s.sha256=p_sha256 and s.verdict='clean'
+        ))
+        or
+        (d.storage_provider='cloudflare_r2'
+          and d.storage_bucket='riverbanc-marketplace-documents-primary'
+          and d.storage_version=p_version and d.storage_etag=p_version
+          and p_object_id=d.id and exists(
+            select 1 from private.marketplace_kyc_r2_upload_objects r
+            join private.marketplace_storage_scans s on s.object_id=d.id
+            where r.user_id=d.user_id and r.object_key=d.storage_path
+              and r.document_id=d.id and r.status='linked' and r.etag=p_version
+              and r.sha256=p_sha256 and r.byte_length between 1 and 5242880
+              and s.object_version=p_version and s.sha256=p_sha256 and s.verdict='clean'
+          ))
+      )
+  );
+$function$;
+revoke all on function private.financial_assessment_evidence_source_matches(uuid,uuid,uuid,text,text,text,date,text) from public,anon,authenticated;
+grant execute on function private.financial_assessment_evidence_source_matches(uuid,uuid,uuid,text,text,text,date,text) to service_role;
+
 revoke all on function public.marketplace_kyc_r2_reserve_upload(uuid,text,text,text,date,text,bigint,text,uuid,boolean) from public,anon,authenticated;
 revoke all on function public.marketplace_kyc_r2_register_upload(uuid,text,text,bigint,text,text) from public,anon,authenticated;
 revoke all on function public.marketplace_kyc_r2_authorize_verify(uuid,uuid,text,text) from public,anon,authenticated;
