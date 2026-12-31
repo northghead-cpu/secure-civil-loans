@@ -18,7 +18,7 @@ Base: main
 - [x] Confirmed deployed R2 binding MOBILE_DOCUMENTS uses riverbanc-marketplace-documents-primary.
 - [x] Confirmed repository has no tracked mobile gateway Worker source; cloudflare/financial-analysis-dispatcher is a different Worker and must not be overwritten.
 - [x] Created execution branch feature/marketplace-kyc-r2-integration.
-- [ ] Task 1: canonical gateway source and marketplace contract.
+- [x] Read-only production KYC inventory reconfirmed: 31 rows; 31 Supabase-backed; 0 R2-backed; 6 REJECTED; 1 PENDING. No live KYC records modified.\n- [ ] Task 1: canonical gateway source and marketplace contract.
 - [ ] Task 2: future marketplace KYC uploads to R2.
 - [ ] Task 3: provider-aware malware scanning.
 - [ ] Task 4: provider-aware financial analysis.
