@@ -18,7 +18,7 @@ create table if not exists private.marketplace_kyc_r2_upload_objects (
   uploaded_at timestamptz,
   linked_at timestamptz,
   unique(user_id,object_key),
-  check ((document_type='NRC' and document_side in ('FRONT','BACK')) or (document_type<>'NRC' and document_side is null)),
+  check ((document_type='NRC' and (document_side is null or document_side in ('FRONT','BACK'))) or (document_type<>'NRC' and document_side is null)),
   check ((document_type='PAYSLIP' and (pay_period is null or pay_period=date_trunc('month',pay_period)::date)) or (document_type<>'PAYSLIP' and pay_period is null))
 );
 
@@ -41,12 +41,16 @@ create or replace function private.marketplace_kyc_r2_path_valid(
 language sql immutable set search_path=''
 as $function$
   select case p_document_type
-    when 'NRC' then ((p_document_side='FRONT' and p_object_key ~ ('^'||p_user_id::text||'/nrc-front-[0-9]{13}\.(pdf|png|jpe?g)
+    when 'NRC' then
+      (p_document_side='FRONT' and p_object_key ~ ('^'||p_user_id::text||'/nrc-front-[0-9]{13}\.(pdf|png|jpe?g)$'))
+      or (p_document_side='BACK' and p_object_key ~ ('^'||p_user_id::text||'/nrc-back-[0-9]{13}\.(pdf|png|jpe?g)$'))
+      or (p_document_side is null and p_object_key ~ ('^'||p_user_id::text||'/nrc-[0-9]{13}\.(pdf|png|jpe?g)$'))
     when 'GOV_ID' then p_document_side is null and p_object_key ~ ('^'||p_user_id::text||'/gov-id-[0-9]{13}\.(pdf|png|jpe?g)$')
     when 'PAYSLIP' then p_document_side is null and p_object_key ~ ('^'||p_user_id::text||'/payslip-[0-9]{13}\.(pdf|png|jpe?g)$')
     when 'INTRODUCTORY_LETTER' then p_document_side is null and p_object_key ~ ('^'||p_user_id::text||'/introductory-letter-[0-9]{13}\.(pdf|png|jpe?g)$')
     when 'BANK_STATEMENT' then p_document_side is null and p_object_key ~ ('^'||p_user_id::text||'/bank-statement-[0-9]{13}\.(pdf|png|jpe?g)$')
-    else false end;
+    else false
+  end;
 $function$;
 
 create or replace function private.kyc_document_storage_object_exists(p_user_id uuid,p_object_key text)
