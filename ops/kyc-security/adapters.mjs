@@ -20,7 +20,7 @@ export async function boundedBytes(body, limit = 32 * 1024 * 1024) {
   return Buffer.concat(chunks);
 }
 export function sourceFromEnv(env = process.env, request = fetch) {
-  const key = env.MARKETPLACE_STORAGE_WORKER_TOKEN;
+  const key = env.MARKETPLACE_KYC_WORKER_TOKEN ?? env.MARKETPLACE_STORAGE_WORKER_TOKEN;
   if (!key || !/^[A-Za-z0-9_-]{43,128}$/.test(key))
     throw Error("MARKETPLACE_WORKER_TOKEN_REQUIRED");
   const headers = {
@@ -46,7 +46,7 @@ export function sourceFromEnv(env = process.env, request = fetch) {
       (await call({ action: "page", after, before })).json(),
     async read(item) {
       if (
-        !["kyc-documents", "payslips", "payment-receipts"].includes(
+        !["kyc-documents", "payslips", "payment-receipts", "riverbanc-marketplace-documents-primary"].includes(
           item.bucket_id,
         ) ||
         typeof item.name !== "string" ||

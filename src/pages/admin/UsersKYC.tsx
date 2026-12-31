@@ -7,7 +7,7 @@ import { supabase } from "@/integrations/supabase/client";
 import { untypedDb } from "@/integrations/supabase/untyped";
 import { useRBAC } from "@/hooks/useRBAC";
 import { readAllRows } from "@/lib/readAllRows";
-import { openPrivateStorageDocument } from "@/lib/privateStorageDocuments";
+import { downloadPrivateKycDocument, openPrivateStorageDocument } from "@/lib/privateStorageDocuments";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import {
@@ -64,8 +64,8 @@ export default function UsersKYC() {
     const generation = selectionGeneration.current;
     setPayrollChecks(current => ({ ...current, [document.id]: { busy: true } }));
     try {
-      const { data, error } = await supabase.storage.from("kyc-documents").download(document.storage_path, {}, { cache: "no-store" });
-      if (error || !data || data.size > 5 * 1024 * 1024) throw new Error("Evidence could not be downloaded or exceeds the 5 MB analysis limit.");
+      const data = await downloadPrivateKycDocument(document.id);
+      if (!data || data.size > 5 * 1024 * 1024) throw new Error("Evidence could not be downloaded or exceeds the 5 MB analysis limit.");
       if (generation !== selectionGeneration.current) return;
       const [{ reviewPayslip }, { parseSmartZambiaPayslip }] = await Promise.all([
         import("@/services/payslipReviewService"),
@@ -150,7 +150,7 @@ export default function UsersKYC() {
       untypedDb
         .from("kyc_documents")
         .select(
-          "id,document_type,document_side,storage_path,validation_status,pay_period,rejection_reason,intake_source",
+          "id,document_type,document_side,storage_path,validation_status,pay_period,rejection_reason,intake_source,storage_provider,storage_bucket,storage_version,storage_etag",
         )
         .eq("user_id", selected.user_id)
         .order("id")
@@ -172,7 +172,7 @@ export default function UsersKYC() {
   }, [selected, documentRefreshVersion]);
   const openDocument = async (document: Document) => {
     try {
-      await openPrivateStorageDocument("kyc-documents", document.storage_path);
+      await openPrivateStorageDocument("kyc-documents", document.storage_path, "view", "Riverbanc_KYC_document", document.id);
     } catch {
       toast.error(
         "Document could not be opened. Retry or contact an administrator.",

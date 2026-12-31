@@ -73,7 +73,7 @@ const UsersApplications = () => {
   const [applications, setApplications] = useState<Application[]>([]);
   const [selected, setSelected] = useState<Application | null>(null);
   const [loadingApps, setLoadingApps] = useState(true);
-  const [documents, setDocuments] = useState<{ name: string; path: string }[]>(
+  const [documents, setDocuments] = useState<{ id?: string; name: string; path: string }[]>(
     [],
   );
   const [salaryForm, setSalaryForm] = useState({
@@ -104,17 +104,26 @@ const UsersApplications = () => {
       net: app.net_salary?.toString() || "",
     });
     setAdminNotes(app.admin_notes || "");
-    const { data: files, error: listError } = await supabase.storage
-      .from("kyc-documents")
-      .list(app.user_id);
-    if (listError) {
-      toast.error("Failed to load application documents");
+    const { data: registered, error: registeredError } = await supabase
+      .from("kyc_documents")
+      .select("id,storage_path")
+      .eq("user_id", app.user_id);
+    if (registeredError) {
+      toast.error("Failed to load registered document references");
       return;
     }
-    if (files) {
-      setDocuments(files.filter((f) => isValidKycFileName(f.name))
-        .map((f) => ({ name: f.name, path: `${app.user_id}/${f.name}` })));
-    }
+    setDocuments((registered ?? [])
+      .filter((row) => {
+        const prefix = app.user_id + "/";
+        if (!row.storage_path?.startsWith(prefix)) return false;
+        const name = row.storage_path.slice(prefix.length);
+        return isValidKycFileName(name);
+      })
+      .map((row) => ({
+        id: row.id,
+        name: row.storage_path.slice(app.user_id.length + 1),
+        path: row.storage_path,
+      })));
   };
   const updateApplication = async (
     updates: Record<string, string | number | null | boolean>,
@@ -233,7 +242,7 @@ const UsersApplications = () => {
                         key={doc.name}
                         type="button"
                         onClick={() => {
-                          void openPrivateStorageDocument("kyc-documents", doc.path)
+                          void openPrivateStorageDocument("kyc-documents", doc.path, "view", "Riverbanc_KYC_document", doc.id)
                             .catch(() => toast.error("Document access is unavailable. Check your session and retry."));
                         }}
                         className="flex items-center gap-3 p-3 rounded-lg border border-border hover:bg-muted/50 transition-colors"

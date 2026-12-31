@@ -3,6 +3,7 @@ import { createClient } from "https://esm.sh/@supabase/supabase-js@2.50.0";
 import { corsHeadersFor } from "../_shared/cors.ts";
 import { RequestError, readBoundedBytes } from "../_shared/request-security.ts";
 import { validateDocument, MAX_DOCUMENT_BYTES } from "./validate.ts";
+import { deleteMarketplaceOrphan, putMarketplaceDocument, type MarketplaceDocumentKind } from "./storage-client.ts";
 
 Deno.serve(async (req: Request) => {
   const cors=corsHeadersFor(req,"POST");
@@ -73,16 +74,33 @@ Deno.serve(async (req: Request) => {
     const {error:changedAccess}=await checkTarget();
     if(changedAccess)return json(403,{error:"UPLOAD_NOT_AUTHORIZED"});
     const path=`${ownerId}/${kind}-${Date.now()}.${document.extension}`;
-    const {error:uploadError}=await admin.storage.from("kyc-documents").upload(path,document.bytes,{contentType:document.mime,upsert:false,cacheControl:"0"});
-    if(uploadError)return json(503,{error:"UPLOAD_UNAVAILABLE"});
+    const gatewayUrl=Deno.env.get("MARKETPLACE_KYC_GATEWAY_URL")??"";
+    const serviceToken=Deno.env.get("MARKETPLACE_KYC_SERVICE_TOKEN")??"";
+    if(!gatewayUrl||serviceToken.length<43)return json(503,{error:"UPLOAD_UNAVAILABLE"});
+    let stored;
+    try{
+      stored=await putMarketplaceDocument({
+        gatewayUrl,serviceToken,ownerId,
+        kind:kind as MarketplaceDocumentKind,
+        storagePath:path,
+        contentType:document.mime,
+        bytes:document.bytes,
+      });
+    }catch{
+      return json(503,{error:"UPLOAD_UNAVAILABLE"});
+    }
     if(kind==="bank-statement"){
       const {error:recordError}=await client.rpc("record_manual_bank_statement",{_user_id:ownerId,_storage_path:path});
       if(recordError){
-        await admin.storage.from("kyc-documents").remove([path]);
+        try{await deleteMarketplaceOrphan({gatewayUrl,serviceToken,ownerId,storagePath:path});}catch{/* retain server audit/cleanup state; never delete an unverified object */}
         return json(recordError.code==="42501"?403:503,{error:recordError.code==="42501"?"UPLOAD_NOT_AUTHORIZED":"UPLOAD_UNAVAILABLE"});
       }
     }
-    return json(201,{path,mime:document.mime,size:document.bytes.byteLength});
+    return json(201,{
+      path,mime:document.mime,size:document.bytes.byteLength,
+      storage_provider:stored.storage_provider,storage_bucket:stored.storage_bucket,
+      storage_version:stored.storage_version,storage_etag:stored.storage_etag,sha256:stored.sha256
+    });
   } catch(error) {
     if(error instanceof RequestError)return json(error.status,{error:error.code});
     return json(500,{error:"UPLOAD_FAILED"});
