@@ -7,6 +7,9 @@ import {
   selectFinancialDocuments,
   markPreliminaryAnalysis,
 } from "./document-policy.mjs";
+const hex = (b: ArrayBuffer) =>
+  [...new Uint8Array(b)].map((v) => v.toString(16).padStart(2, "0")).join("");
+
 const json = (status: number, data: unknown) =>
   new Response(JSON.stringify(data), {
     status,
