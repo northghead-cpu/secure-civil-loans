@@ -2,7 +2,8 @@ import { describe, expect, it } from "vitest";
 import {
   assertBusinessMetadataUnchanged,
   selectRegisteredDocuments,
-  verifyR2Receipt
+  verifyR2Receipt,
+  assertCleanScanEvidence
 } from "./migrate-marketplace-kyc-to-r2.mjs";
 
 const USER = "f3090000-0000-4000-8000-000000000001";
