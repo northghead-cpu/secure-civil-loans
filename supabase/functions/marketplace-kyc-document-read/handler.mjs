@@ -24,7 +24,21 @@ export function makeKycDocumentReadHandler({resolve,scan,readSupabase,readR2}) {
   try{
    const length=request.headers.get("content-length");
    if(length!==null&&(!/^\d+$/.test(length)||Number(length)>2048))return json(413,{error:"REQUEST_TOO_LARGE"},cors);
-   body=await request.json();
+   const reader=request.body?.getReader();
+   if(!reader)return json(400,{error:"INVALID_REQUEST"},cors);
+   const chunks=[];let size=0;
+   try{
+    for(;;){
+     const {done,value}=await reader.read();
+     if(done)break;
+     size+=value.byteLength;
+     if(size>2048){await reader.cancel().catch(()=>{});return json(413,{error:"REQUEST_TOO_LARGE"},cors);}
+     chunks.push(value);
+    }
+   }finally{await reader.cancel().catch(()=>{});}
+   const bytes=new Uint8Array(size);let offset=0;
+   for(const chunk of chunks){bytes.set(chunk,offset);offset+=chunk.byteLength;}
+   body=JSON.parse(new TextDecoder("utf-8",{fatal:true}).decode(bytes));
   }catch{return json(400,{error:"INVALID_REQUEST"},cors);}
   const documentId=body?.document_id;
   if(typeof documentId!=="string"||!UUID.test(documentId))return json(400,{error:"INVALID_DOCUMENT_REFERENCE"},cors);
