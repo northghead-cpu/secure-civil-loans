@@ -216,8 +216,15 @@ begin
       and d.storage_provider='supabase'
     for update;
   if not found then
-    return exists(select 1 from public.kyc_documents d where d.id=p_document_id
-      and d.storage_provider='cloudflare_r2' and d.storage_version=p_etag and d.storage_etag=p_etag);
+    return exists(
+      select 1 from public.kyc_documents d
+      join private.marketplace_kyc_r2_upload_objects r
+        on r.user_id=d.user_id and r.object_key=d.storage_path and r.document_id=d.id
+      where d.id=p_document_id and d.user_id=p_user_id
+        and d.storage_provider='cloudflare_r2' and d.storage_version=p_etag
+        and d.storage_etag=p_etag and r.status='linked' and r.etag=p_etag
+        and r.sha256=p_sha256 and r.byte_length=p_byte_length
+    );
   end if;
   if not exists(select 1 from private.marketplace_kyc_r2_upload_objects r
     where r.user_id=p_user_id and r.object_key=p_storage_path and r.document_id=p_document_id
