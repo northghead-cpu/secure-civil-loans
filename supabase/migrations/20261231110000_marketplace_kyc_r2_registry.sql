@@ -41,11 +41,11 @@ create or replace function private.marketplace_kyc_r2_path_valid(
 language sql immutable set search_path=''
 as $function$
   select case p_document_type
-    when 'NRC' then ((p_document_side='FRONT' and p_object_key ~ ('^'||p_user_id::text||'/nrc-front-[0-9]{13}\\.(pdf|png|jpe?g)
-    when 'GOV_ID' then p_document_side is null and p_object_key ~ ('^'||p_user_id::text||'/gov-id-[0-9]{13}\\.(pdf|png|jpe?g)$')
-    when 'PAYSLIP' then p_document_side is null and p_object_key ~ ('^'||p_user_id::text||'/payslip-[0-9]{13}\\.(pdf|png|jpe?g)$')
-    when 'INTRODUCTORY_LETTER' then p_document_side is null and p_object_key ~ ('^'||p_user_id::text||'/introductory-letter-[0-9]{13}\\.(pdf|png|jpe?g)$')
-    when 'BANK_STATEMENT' then p_document_side is null and p_object_key ~ ('^'||p_user_id::text||'/bank-statement-[0-9]{13}\\.(pdf|png|jpe?g)$')
+    when 'NRC' then ((p_document_side='FRONT' and p_object_key ~ ('^'||p_user_id::text||'/nrc-front-[0-9]{13}\.(pdf|png|jpe?g)
+    when 'GOV_ID' then p_document_side is null and p_object_key ~ ('^'||p_user_id::text||'/gov-id-[0-9]{13}\.(pdf|png|jpe?g)$')
+    when 'PAYSLIP' then p_document_side is null and p_object_key ~ ('^'||p_user_id::text||'/payslip-[0-9]{13}\.(pdf|png|jpe?g)$')
+    when 'INTRODUCTORY_LETTER' then p_document_side is null and p_object_key ~ ('^'||p_user_id::text||'/introductory-letter-[0-9]{13}\.(pdf|png|jpe?g)$')
+    when 'BANK_STATEMENT' then p_document_side is null and p_object_key ~ ('^'||p_user_id::text||'/bank-statement-[0-9]{13}\.(pdf|png|jpe?g)$')
     else false end;
 $function$;
 
@@ -312,7 +312,7 @@ declare v_document_id uuid;
 begin
   perform public.require_manual_bank_statement_target(_user_id);
   if _storage_path is null
-    or _storage_path !~ ('^'||_user_id::text||'/bank-statement-[0-9]{13}\\.(pdf|png|jpe?g)$')
+    or _storage_path !~ ('^'||_user_id::text||'/bank-statement-[0-9]{13}\.(pdf|png|jpe?g)$')
     or not private.kyc_document_storage_object_exists(_user_id,_storage_path)
     or exists(select 1 from public.kyc_documents where storage_path=_storage_path) then
     raise exception 'Bank statement is missing or assigned to the wrong customer';
@@ -481,11 +481,11 @@ grant execute on function public.marketplace_kyc_document_scan_allows_read(uuid,
 grant execute on function private.marketplace_kyc_r2_path_valid(uuid,text,text,text) to service_role;
 grant execute on function private.kyc_document_storage_object_exists(uuid,text) to service_role;
 ))
-      or (p_document_side='BACK' and p_object_key ~ ('^'||p_user_id::text||'/nrc-back-[0-9]{13}\\.(pdf|png|jpe?g)
-    when 'GOV_ID' then p_document_side is null and p_object_key ~ ('^'||p_user_id::text||'/gov-id-[0-9]{13}\\.(pdf|png|jpe?g)$')
-    when 'PAYSLIP' then p_document_side is null and p_object_key ~ ('^'||p_user_id::text||'/payslip-[0-9]{13}\\.(pdf|png|jpe?g)$')
-    when 'INTRODUCTORY_LETTER' then p_document_side is null and p_object_key ~ ('^'||p_user_id::text||'/introductory-letter-[0-9]{13}\\.(pdf|png|jpe?g)$')
-    when 'BANK_STATEMENT' then p_document_side is null and p_object_key ~ ('^'||p_user_id::text||'/bank-statement-[0-9]{13}\\.(pdf|png|jpe?g)$')
+      or (p_document_side='BACK' and p_object_key ~ ('^'||p_user_id::text||'/nrc-back-[0-9]{13}\.(pdf|png|jpe?g)
+    when 'GOV_ID' then p_document_side is null and p_object_key ~ ('^'||p_user_id::text||'/gov-id-[0-9]{13}\.(pdf|png|jpe?g)$')
+    when 'PAYSLIP' then p_document_side is null and p_object_key ~ ('^'||p_user_id::text||'/payslip-[0-9]{13}\.(pdf|png|jpe?g)$')
+    when 'INTRODUCTORY_LETTER' then p_document_side is null and p_object_key ~ ('^'||p_user_id::text||'/introductory-letter-[0-9]{13}\.(pdf|png|jpe?g)$')
+    when 'BANK_STATEMENT' then p_document_side is null and p_object_key ~ ('^'||p_user_id::text||'/bank-statement-[0-9]{13}\.(pdf|png|jpe?g)$')
     else false end;
 $function$;
 
@@ -752,7 +752,7 @@ declare v_document_id uuid;
 begin
   perform public.require_manual_bank_statement_target(_user_id);
   if _storage_path is null
-    or _storage_path !~ ('^'||_user_id::text||'/bank-statement-[0-9]{13}\\.(pdf|png|jpe?g)$')
+    or _storage_path !~ ('^'||_user_id::text||'/bank-statement-[0-9]{13}\.(pdf|png|jpe?g)$')
     or not private.kyc_document_storage_object_exists(_user_id,_storage_path)
     or exists(select 1 from public.kyc_documents where storage_path=_storage_path) then
     raise exception 'Bank statement is missing or assigned to the wrong customer';
@@ -920,11 +920,11 @@ grant execute on function public.marketplace_kyc_document_scan_allows_read(uuid,
 grant execute on function private.marketplace_kyc_r2_path_valid(uuid,text,text,text) to service_role;
 grant execute on function private.kyc_document_storage_object_exists(uuid,text) to service_role;
 ))
-      or (p_document_side is null and p_object_key ~ ('^'||p_user_id::text||'/nrc-[0-9]{13}\\.(pdf|png|jpe?g)
-    when 'GOV_ID' then p_document_side is null and p_object_key ~ ('^'||p_user_id::text||'/gov-id-[0-9]{13}\\.(pdf|png|jpe?g)$')
-    when 'PAYSLIP' then p_document_side is null and p_object_key ~ ('^'||p_user_id::text||'/payslip-[0-9]{13}\\.(pdf|png|jpe?g)$')
-    when 'INTRODUCTORY_LETTER' then p_document_side is null and p_object_key ~ ('^'||p_user_id::text||'/introductory-letter-[0-9]{13}\\.(pdf|png|jpe?g)$')
-    when 'BANK_STATEMENT' then p_document_side is null and p_object_key ~ ('^'||p_user_id::text||'/bank-statement-[0-9]{13}\\.(pdf|png|jpe?g)$')
+      or (p_document_side is null and p_object_key ~ ('^'||p_user_id::text||'/nrc-[0-9]{13}\.(pdf|png|jpe?g)
+    when 'GOV_ID' then p_document_side is null and p_object_key ~ ('^'||p_user_id::text||'/gov-id-[0-9]{13}\.(pdf|png|jpe?g)$')
+    when 'PAYSLIP' then p_document_side is null and p_object_key ~ ('^'||p_user_id::text||'/payslip-[0-9]{13}\.(pdf|png|jpe?g)$')
+    when 'INTRODUCTORY_LETTER' then p_document_side is null and p_object_key ~ ('^'||p_user_id::text||'/introductory-letter-[0-9]{13}\.(pdf|png|jpe?g)$')
+    when 'BANK_STATEMENT' then p_document_side is null and p_object_key ~ ('^'||p_user_id::text||'/bank-statement-[0-9]{13}\.(pdf|png|jpe?g)$')
     else false end;
 $function$;
 
@@ -1191,7 +1191,7 @@ declare v_document_id uuid;
 begin
   perform public.require_manual_bank_statement_target(_user_id);
   if _storage_path is null
-    or _storage_path !~ ('^'||_user_id::text||'/bank-statement-[0-9]{13}\\.(pdf|png|jpe?g)$')
+    or _storage_path !~ ('^'||_user_id::text||'/bank-statement-[0-9]{13}\.(pdf|png|jpe?g)$')
     or not private.kyc_document_storage_object_exists(_user_id,_storage_path)
     or exists(select 1 from public.kyc_documents where storage_path=_storage_path) then
     raise exception 'Bank statement is missing or assigned to the wrong customer';
@@ -1359,10 +1359,10 @@ grant execute on function public.marketplace_kyc_document_scan_allows_read(uuid,
 grant execute on function private.marketplace_kyc_r2_path_valid(uuid,text,text,text) to service_role;
 grant execute on function private.kyc_document_storage_object_exists(uuid,text) to service_role;
 )))
-    when 'GOV_ID' then p_document_side is null and p_object_key ~ ('^'||p_user_id::text||'/gov-id-[0-9]{13}\\.(pdf|png|jpe?g)$')
-    when 'PAYSLIP' then p_document_side is null and p_object_key ~ ('^'||p_user_id::text||'/payslip-[0-9]{13}\\.(pdf|png|jpe?g)$')
-    when 'INTRODUCTORY_LETTER' then p_document_side is null and p_object_key ~ ('^'||p_user_id::text||'/introductory-letter-[0-9]{13}\\.(pdf|png|jpe?g)$')
-    when 'BANK_STATEMENT' then p_document_side is null and p_object_key ~ ('^'||p_user_id::text||'/bank-statement-[0-9]{13}\\.(pdf|png|jpe?g)$')
+    when 'GOV_ID' then p_document_side is null and p_object_key ~ ('^'||p_user_id::text||'/gov-id-[0-9]{13}\.(pdf|png|jpe?g)$')
+    when 'PAYSLIP' then p_document_side is null and p_object_key ~ ('^'||p_user_id::text||'/payslip-[0-9]{13}\.(pdf|png|jpe?g)$')
+    when 'INTRODUCTORY_LETTER' then p_document_side is null and p_object_key ~ ('^'||p_user_id::text||'/introductory-letter-[0-9]{13}\.(pdf|png|jpe?g)$')
+    when 'BANK_STATEMENT' then p_document_side is null and p_object_key ~ ('^'||p_user_id::text||'/bank-statement-[0-9]{13}\.(pdf|png|jpe?g)$')
     else false end;
 $function$;
 
@@ -1629,7 +1629,7 @@ declare v_document_id uuid;
 begin
   perform public.require_manual_bank_statement_target(_user_id);
   if _storage_path is null
-    or _storage_path !~ ('^'||_user_id::text||'/bank-statement-[0-9]{13}\\.(pdf|png|jpe?g)$')
+    or _storage_path !~ ('^'||_user_id::text||'/bank-statement-[0-9]{13}\.(pdf|png|jpe?g)$')
     or not private.kyc_document_storage_object_exists(_user_id,_storage_path)
     or exists(select 1 from public.kyc_documents where storage_path=_storage_path) then
     raise exception 'Bank statement is missing or assigned to the wrong customer';
