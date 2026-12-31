@@ -39,10 +39,17 @@ export function selectRegisteredDocuments(rows) {
     throw new Error("REGISTERED_KYC_INVENTORY_MUST_EQUAL_31");
   }
   const allowedStatuses = new Set(["PENDING", "VALID", "REJECTED", "REVIEW"]);
+  const allowedTypes = new Set(["NRC", "GOV_ID", "PAYSLIP", "INTRODUCTORY_LETTER", "BANK_STATEMENT"]);
+  const ids = new Set();
+  const paths = new Set();
   for (const row of rows) {
-    if (!validOwnerPath(row) || !allowedStatuses.has(row.validation_status)) {
+    if (!row?.id || ids.has(row.id) || paths.has(row.storage_path)
+      || !allowedTypes.has(row.document_type)
+      || !validOwnerPath(row) || !allowedStatuses.has(row.validation_status)) {
       throw new Error("REGISTERED_KYC_INVENTORY_INVALID");
     }
+    ids.add(row.id);
+    paths.add(row.storage_path);
     if (!["supabase", "cloudflare_r2"].includes(row.storage_provider)) {
       throw new Error("REGISTERED_KYC_PROVIDER_INVALID");
     }
