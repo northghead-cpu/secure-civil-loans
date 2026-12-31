@@ -872,6 +872,141 @@ $function$;
 revoke all on function private.financial_assessment_evidence_source_matches(uuid,uuid,uuid,text,text,text,date,text) from public,anon,authenticated;
 grant execute on function private.financial_assessment_evidence_source_matches(uuid,uuid,uuid,text,text,text,date,text) to service_role;
 
+create or replace function private.issue_marketplace_document_share_grant(
+  p_handoff_id uuid,p_lender_name text,p_access_channel text,p_request_id uuid,
+  p_source_fingerprint text,p_items jsonb
+) returns jsonb language plpgsql security definer set search_path=''
+as $function$
+declare source_context jsonb; h public.application_handoffs%rowtype; grant_id uuid;
+  issued_at timestamptz:=clock_timestamp(); item jsonb; item_count integer:=0;
+begin
+  if (auth.jwt()->>'role') is distinct from 'service_role' then raise exception 'Trusted service required' using errcode='42501'; end if;
+  if p_handoff_id is null or p_request_id is null or p_access_channel is null or p_access_channel not in ('portal','api')
+    or p_lender_name is null or length(btrim(p_lender_name)) not between 2 and 160
+    or p_source_fingerprint is null or p_source_fingerprint !~ '^[a-f0-9]{64}$'
+    or p_items is null or jsonb_typeof(p_items) is distinct from 'array' or jsonb_array_length(p_items)<>7
+  then raise exception 'Invalid document-sharing request' using errcode='22023'; end if;
+
+  source_context:=private.marketplace_kyc_release_context(p_handoff_id,p_lender_name,p_request_id);
+  if source_context->>'source_fingerprint' is distinct from p_source_fingerprint
+    or jsonb_array_length(source_context->'documents')<>7 then raise exception 'Source authorization changed' using errcode='42501'; end if;
+  select * into h from public.application_handoffs where id=p_handoff_id and lender_name=p_lender_name for share;
+  if not found or h.authorized_at is null or coalesce(h.authorization_version,'')=''
+    or coalesce(h.authorization_signature,'')='' then raise exception 'Signed handoff required' using errcode='42501'; end if;
+
+  for item in select value from jsonb_array_elements(p_items) loop
+    if jsonb_typeof(item) is distinct from 'object'
+      or coalesce(item->>'document_id','') !~ '^[0-9a-f-]{36}$'
+      or coalesce(item->>'storage_object_id','') !~ '^[0-9a-f-]{36}$'
+      or coalesce(item->>'storage_object_version','')=''
+      or coalesce(item->>'sha256','') !~ '^[a-f0-9]{64}$'
+      or coalesce(item->>'size_bytes','') !~ '^[0-9]+$'
+      or coalesce(item->>'owner_id','')<>h.user_id::text then
+      raise exception 'Invalid document evidence' using errcode='22023';
+    end if;
+    if not exists(
+      select 1 from public.kyc_documents d
+      left join storage.objects o on o.id=(item->>'storage_object_id')::uuid
+        and o.bucket_id='kyc-documents' and o.name=d.storage_path
+      left join private.marketplace_kyc_r2_upload_objects r
+        on r.user_id=d.user_id and r.object_key=d.storage_path and r.document_id=d.id
+      left join private.marketplace_storage_scans s
+        on s.object_id=case when d.storage_provider='cloudflare_r2' then d.id else o.id end
+      where d.id=(item->>'document_id')::uuid and d.user_id=h.user_id and d.validation_status='VALID'
+        and d.document_type=item->>'document_type'
+        and d.pay_period is not distinct from nullif(item->>'pay_period','')::date
+        and coalesce((item->>'size_bytes')::bigint,0) between 1 and 5242880
+        and (
+          (coalesce(d.storage_provider,'supabase')='supabase'
+            and item->>'storage_provider'='supabase' and item->>'storage_bucket'='kyc-documents'
+            and o.id=(item->>'storage_object_id')::uuid and o.version=item->>'storage_object_version'
+            and coalesce((o.metadata->>'size')::bigint,0)=(item->>'size_bytes')::bigint)
+          or
+          (d.storage_provider='cloudflare_r2' and item->>'storage_provider'='cloudflare_r2'
+            and item->>'storage_bucket'='riverbanc-marketplace-documents-primary'
+            and (item->>'storage_object_id')::uuid=d.id
+            and d.storage_version=item->>'storage_object_version' and d.storage_etag=d.storage_version
+            and r.status='linked' and r.etag=d.storage_version and r.sha256=item->>'sha256'
+            and r.byte_length=(item->>'size_bytes')::bigint)
+        )
+        and s.verdict='clean' and s.object_version=item->>'storage_object_version' and s.sha256=item->>'sha256'
+    ) then raise exception 'Document version changed' using errcode='40001'; end if;
+    item_count:=item_count+1;
+  end loop;
+
+  if item_count<>7
+    or (select count(distinct value->>'document_id') from jsonb_array_elements(p_items))<>7
+    or (select count(distinct value->>'storage_object_id') from jsonb_array_elements(p_items))<>7 then
+    raise exception 'Incomplete document set' using errcode='22023';
+  end if;
+
+  insert into private.marketplace_document_share_grants(
+    handoff_id,lender_name,access_channel,request_id,authorization_version,
+    authorized_at,source_fingerprint,status,created_at,expires_at
+  ) values(p_handoff_id,p_lender_name,p_access_channel,p_request_id,h.authorization_version,
+    h.authorized_at,p_source_fingerprint,'active',issued_at,issued_at+interval '10 minutes') returning id into grant_id;
+
+  insert into private.marketplace_document_share_items(
+    grant_id,document_id,storage_object_id,storage_object_version,sha256,document_type,pay_period,size_bytes
+  ) select grant_id,(value->>'document_id')::uuid,(value->>'storage_object_id')::uuid,
+    value->>'storage_object_version',value->>'sha256',value->>'document_type',
+    nullif(value->>'pay_period','')::date,(value->>'size_bytes')::bigint
+    from jsonb_array_elements(p_items);
+
+  insert into private.marketplace_document_share_events(
+    grant_id,event_type,access_channel,actor_type,actor_reference,request_id,metadata
+  ) values(grant_id,'grant_issued',p_access_channel,'marketplace_service','marketplace-document-share',p_request_id,
+    jsonb_build_object('source_fingerprint',p_source_fingerprint,'document_count',7));
+  return jsonb_build_object('grant_id',grant_id,'access_channel',p_access_channel,'issued_at',issued_at,
+    'expires_at',issued_at+interval '10 minutes','source_fingerprint',p_source_fingerprint);
+end
+$function$;
+revoke all on function private.issue_marketplace_document_share_grant(uuid,text,text,uuid,text,jsonb) from public,anon,authenticated;
+grant execute on function private.issue_marketplace_document_share_grant(uuid,text,text,uuid,text,jsonb) to service_role;
+
+create or replace function private.validate_marketplace_document_share_grant(
+  p_grant_id uuid,p_access_channel text
+) returns jsonb language plpgsql security definer set search_path=''
+as $function$
+declare g private.marketplace_document_share_grants%rowtype; source_context jsonb;
+  total_items integer; current_items integer;
+begin
+  if (auth.jwt()->>'role') is distinct from 'service_role' then raise exception 'Trusted service required' using errcode='42501'; end if;
+  select * into g from private.marketplace_document_share_grants where id=p_grant_id for share;
+  if not found or g.status<>'active' or g.expires_at<=clock_timestamp() or g.access_channel is distinct from p_access_channel
+  then raise exception 'Grant unavailable' using errcode='42501'; end if;
+  source_context:=private.marketplace_kyc_release_context(g.handoff_id,g.lender_name,null);
+  if source_context->>'source_fingerprint' is distinct from g.source_fingerprint
+    or jsonb_array_length(source_context->'documents')<>7 then raise exception 'Source authorization changed' using errcode='42501'; end if;
+  select count(*) into total_items from private.marketplace_document_share_items where grant_id=g.id;
+  select count(*) into current_items
+  from private.marketplace_document_share_items i
+  join public.kyc_documents d on d.id=i.document_id
+  left join storage.objects o on o.id=i.storage_object_id and o.bucket_id='kyc-documents' and o.name=d.storage_path
+  left join private.marketplace_kyc_r2_upload_objects r on r.user_id=d.user_id and r.object_key=d.storage_path and r.document_id=d.id
+  left join private.marketplace_storage_scans s on s.object_id=
+    case when d.storage_provider='cloudflare_r2' then d.id else o.id end
+  where i.grant_id=g.id and d.user_id=(select user_id from public.application_handoffs where id=g.handoff_id)
+    and d.validation_status='VALID'
+    and s.verdict='clean' and s.object_version=i.storage_object_version and s.sha256=i.sha256
+    and (
+      (coalesce(d.storage_provider,'supabase')='supabase' and o.id=i.storage_object_id
+        and o.version=i.storage_object_version and coalesce((o.metadata->>'size')::bigint,0)=i.size_bytes)
+      or
+      (d.storage_provider='cloudflare_r2' and i.storage_object_id=d.id
+        and d.storage_bucket='riverbanc-marketplace-documents-primary'
+        and d.storage_version=i.storage_object_version and d.storage_etag=d.storage_version
+        and r.status='linked' and r.etag=d.storage_version and r.sha256=i.sha256 and r.byte_length=i.size_bytes)
+    );
+  if total_items<>7 or current_items<>total_items then raise exception 'Document inventory changed' using errcode='40001'; end if;
+  return jsonb_build_object('grant_id',g.id,'handoff_id',g.handoff_id,'lender_name',g.lender_name,
+    'access_channel',g.access_channel,'expires_at',g.expires_at,'source_fingerprint',g.source_fingerprint,
+    'document_count',total_items);
+end
+$function$;
+revoke all on function private.validate_marketplace_document_share_grant(uuid,text) from public,anon,authenticated;
+grant execute on function private.validate_marketplace_document_share_grant(uuid,text) to service_role;
+
 revoke all on function public.marketplace_kyc_r2_reserve_upload(uuid,text,text,text,date,text,bigint,text,uuid,boolean) from public,anon,authenticated;
 revoke all on function public.marketplace_kyc_r2_register_upload(uuid,text,text,bigint,text,text) from public,anon,authenticated;
 revoke all on function public.marketplace_kyc_r2_authorize_verify(uuid,uuid,text,text) from public,anon,authenticated;
