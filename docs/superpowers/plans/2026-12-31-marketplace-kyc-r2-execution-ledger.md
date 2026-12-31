@@ -49,3 +49,30 @@ Base: main
 ## Test and remediation evidence
 - Regression test added: `supabase/functions/marketplace-storage-worker/worker-rpc.test.mjs` covers private-schema RPC routing, explicit RPC allowlisting and fail-closed errors.
 - The hosted connector-only session does not provide a runnable project checkout. The new test and full suite remain unexecuted; no test-pass claim is made.
+
+## 2026-12-31 continuation checkpoint (latest PR head: 014b1e6f)
+
+### Branch work completed in this continuation
+- Added narrow public scanner wrappers to the R2 migration for the service-role worker. Each wrapper checks the service-role JWT, delegates to the corresponding private function, revokes all other roles and grants only service_role.
+- Updated marketplace-storage-worker to call only the three scanner wrappers through its RPC allowlist. Added tests covering wrapper allowlisting and fail-closed errors.
+- Fixed the migration runner's mixed-provider resume path. Already-R2 rows are verified through R2 gateway version/hash and scan evidence and are no longer incorrectly read from Supabase Storage during verify-only. Supabase rows still require source version/hash validation, R2 read-back, malware scanning, pointer commit, metadata re-read, and retained-original verification.
+- Added migration inventory validation for exactly 31 rows, unique IDs/paths, supported KYC document types, owner-scoped paths and allowed validation statuses.
+- Added migration runner tests covering exact inventory size, rejected/pending preservation, R2 verification classification, pointer/receipt integrity, metadata preservation and clean/fresh scan evidence.
+- Added read-only preflight and post-migration verification SQL. Both report the registered inventory and unreferenced object counts separately; neither mutates data.
+- Added the production migration-history reconciliation note. It expressly avoids inserting a fabricated 20261217130000 history row and requires object-by-object live schema comparison before a forward-only reconciliation.
+- Fixed financial analysis compilation: replaced the undefined documentPathFor call with the exact KYC row storage_path, moved SHA-256 to the shared ArrayBuffer-safe helper, and retained the existing hex encoder for handoff signature generation. Added a SHA-256 regression test for sliced Uint8Array input.
+
+### Current branch review/CI evidence
+- Draft PR #141 targets main. It remains draft and unmerged.
+- Latest PR head: 014b1e6f336fdc6006482df630912803061b7594.
+- Earlier CI run at 571260ee passed the full Vitest run and Marketplace migration-history, RBAC, database foundation, document sharing, KYC source authorization, private storage, KYC export, encrypted backup/recovery and assessment request-security regressions. Its financial-analysis Deno check caught an undefined path helper and ArrayBuffer typing issues; those were repaired in later commits.
+- Deno check on the subsequent commit ba9bb179 found one remaining missing hex encoder reference. The encoder has now been restored in 014b1e6f.
+- Latest runs triggered for 014b1e6f are still in progress; no final pass is claimed here. Vercel's GitHub status is failing with the provider build-rate-limit URL. CI's production dependency audit has also failed on 35 vulnerabilities (2 critical, 12 high, 18 moderate, 3 low) in the existing dependency tree. The KYC branch has not changed package manifests or lockfiles.
+- A full PR reviewer submission/thread has not yet appeared. The gh-review-loop hosted helper could not be run in this connector-only environment because its local gh/Python script runtime and saved verification profile were unavailable; no reviewer feedback is fabricated.
+
+### Production state unchanged
+- No Supabase migration was applied; the proposed R2 migration remains absent from production history.
+- No Edge Function or Cloudflare Worker was deployed; no service token/secrets were provisioned.
+- No KYC document was copied, scanned, deleted or migrated. The 31 registered records remain Supabase-backed, and the 105 unreferenced Supabase objects remain untouched.
+- The financial-analysis cron was not enabled or otherwise modified.
+- Production rollout remains blocked until all branch CI, SQL execution against a non-production database, secret/deployment configuration, authenticated Worker/Edge Function integration tests and the 31-object dry-run verification are complete.
