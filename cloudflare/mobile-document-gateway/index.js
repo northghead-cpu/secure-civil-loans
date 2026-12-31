@@ -56,12 +56,13 @@ async function marketplaceRoute(request,env,url,corsHeaders){
    const {owner_id,document_type,content_type,storage_path,bytes_base64,pay_period,document_side,document_id,migration}=body;
    if(!marketplaceValidKey(owner_id,storage_path)||!["NRC","GOV_ID","PAYSLIP","INTRODUCTORY_LETTER","BANK_STATEMENT"].includes(document_type)||!["application/pdf","image/jpeg","image/png"].includes(content_type)||typeof bytes_base64!=="string"||bytes_base64.length>Math.ceil(5*1024*1024*4/3)+4)return json({error:"INVALID_UPLOAD"},400,corsHeaders);
    if(document_type==="PAYSLIP"?(pay_period!=null&&!/^\d{4}-(0[1-9]|1[0-2])-01$/.test(pay_period)):pay_period!=null)return json({error:"INVALID_PAY_PERIOD"},400,corsHeaders);
-   if(document_type==="NRC"?!["FRONT","BACK"].includes(document_side):document_side!=null)return json({error:"INVALID_DOCUMENT_SIDE"},400,corsHeaders);
+   if(document_type==="NRC"?(document_side!=null&&!["FRONT","BACK"].includes(document_side)):document_side!=null)return json({error:"INVALID_DOCUMENT_SIDE"},400,corsHeaders);
    let bytes;try{const binary=atob(bytes_base64);bytes=Uint8Array.from(binary,c=>c.charCodeAt(0));}catch{return json({error:"INVALID_BASE64"},400,corsHeaders)}
    if(!bytes.length||bytes.length>5*1024*1024)return json({error:"DOCUMENT_SIZE_LIMIT"},413,corsHeaders);
    if(!marketplaceValidContent(bytes,content_type))return json({error:"INVALID_DOCUMENT_CONTENT"},422,corsHeaders);
    const digest=await marketplaceSha256(bytes);
-   const isMigration=migration===true&&typeof document_id==="string";\n   if(migration===true&&!isMigration)return json({error:"INVALID_MIGRATION_REFERENCE"},400,corsHeaders);\n   const reservation=await marketplaceRegistry(env,{action:"authorize-upload",owner_id,document_type,document_side:document_side??null,storage_path,pay_period:pay_period??null,content_type,byte_length:bytes.length,sha256:digest,document_id:isMigration?document_id:null,migration:isMigration});
+   const isMigration=migration===true&&typeof document_id==="string";
+   if(migration===true&&!isMigration)return json({error:"INVALID_MIGRATION_REFERENCE"},400,corsHeaders);\n   const reservation=await marketplaceRegistry(env,{action:"authorize-upload",owner_id,document_type,document_side:document_side??null,storage_path,pay_period:pay_period??null,content_type,byte_length:bytes.length,sha256:digest,document_id:isMigration?document_id:null,migration:isMigration});
    if(reservation?.authorized!==true)return json({error:"UPLOAD_NOT_AUTHORIZED"},403,corsHeaders);
    let created=false;
    try{
