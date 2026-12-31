@@ -421,7 +421,7 @@ as $function$
 declare result jsonb;
 begin
   if (auth.jwt()->>'role') is distinct from 'service_role' then raise exception 'Storage worker required' using errcode='42501'; end if;
-  if p_before is null or p_before>clock_timestamp()+interval '5 minutes' then raise exception 'Invalid snapshot time' using errcode='22023'; end if;
+  if p_before is null or p_before>statement_timestamp()+interval '5 minutes' then raise exception 'Invalid snapshot time' using errcode='22023'; end if;
   select coalesce(jsonb_agg(to_jsonb(q)),'[]'::jsonb) into result
   from (
     select id,bucket_id,name,version,updated_at,metadata from (
@@ -476,7 +476,7 @@ begin
   if (auth.jwt()->>'role') is distinct from 'service_role' then raise exception 'Storage worker required' using errcode='42501'; end if;
   if p_verdict is null or p_verdict not in ('clean','infected','error') or p_engine is null or length(p_engine) not between 5 and 160
     or (p_verdict<>'error' and (p_sha256 is null or p_sha256 !~ '^[0-9a-f]{64}$'))
-    or p_definitions_at is null or p_definitions_at<clock_timestamp()-interval '48 hours' or p_definitions_at>clock_timestamp()+interval '5 minutes' then
+    or p_definitions_at is null or p_definitions_at<statement_timestamp()-interval '48 hours' or p_definitions_at>statement_timestamp()+interval '5 minutes' then
     raise exception 'Invalid or stale scan evidence' using errcode='22023';
   end if;
   perform 1 from storage.objects where id=p_id and version=p_version
@@ -750,8 +750,8 @@ begin
   end if;
   if v_scan.verdict<>'clean' or v_scan.sha256 is null
     or (v_doc.storage_provider='cloudflare_r2' and v_scan.sha256 is distinct from v_registered_sha)
-    or v_scan.definitions_at<clock_timestamp()-interval '48 hours'
-    or v_scan.definitions_at>clock_timestamp()+interval '5 minutes' then
+    or v_scan.definitions_at<statement_timestamp()-interval '48 hours'
+    or v_scan.definitions_at>statement_timestamp()+interval '5 minutes' then
     return jsonb_build_object('allowed',false,'reason','SCAN_NOT_CLEAN_OR_STALE',
       'verdict',v_scan.verdict,'byte_length',v_byte_length,
       'sha256',v_scan.sha256,'scanned_at',v_scan.scanned_at,
@@ -822,7 +822,7 @@ begin
         or s.object_id is null or s.verdict<>'clean'
         or s.object_version is distinct from (case when d.storage_provider='cloudflare_r2' then d.storage_version else o.version end)
         or s.sha256 is distinct from (case when d.storage_provider='cloudflare_r2' then r.sha256 else s.sha256 end)
-        or s.definitions_at<clock_timestamp()-interval '48 hours'
+        or s.definitions_at<statement_timestamp()-interval '48 hours'
       )
   ) then raise exception 'Current clean malware evidence required for every reviewed document' using errcode='55000'; end if;
 
@@ -1049,7 +1049,7 @@ as $function$
       and d.storage_path=p_storage_path
       and r.status='uploaded' and r.etag=p_etag and r.sha256=p_sha256 and r.byte_length=p_byte_length
       and s.object_version=p_etag and s.sha256=p_sha256 and s.verdict='clean'
-      and s.definitions_at>=clock_timestamp()-interval '48 hours'
+      and s.definitions_at>=statement_timestamp()-interval '48 hours'
   );
 $function$;
 revoke all on function public.marketplace_kyc_r2_scan_ready(uuid,uuid,text,text,bigint,text) from public,anon,authenticated;
@@ -1076,8 +1076,8 @@ as $function$
       and coalesce((o.metadata->>'size')::bigint,0) between 1 and 5242880
       and s.object_version=o.version and s.verdict='clean'
       and s.sha256 ~ '^[0-9a-f]{64}$'
-      and s.definitions_at>=clock_timestamp()-interval '48 hours'
-      and s.definitions_at<=clock_timestamp()+interval '5 minutes'
+      and s.definitions_at>=statement_timestamp()-interval '48 hours'
+      and s.definitions_at<=statement_timestamp()+interval '5 minutes'
     union all
     select jsonb_build_object(
       'id',d.id,'document_id',d.id,'owner_id',d.user_id,'path',d.storage_path,
@@ -1096,8 +1096,8 @@ as $function$
       and r.status='linked' and r.byte_length between 1 and 5242880
       and r.sha256 ~ '^[0-9a-f]{64}$'
       and s.object_version=d.storage_version and s.sha256=r.sha256 and s.verdict='clean'
-      and s.definitions_at>=clock_timestamp()-interval '48 hours'
-      and s.definitions_at<=clock_timestamp()+interval '5 minutes'
+      and s.definitions_at>=statement_timestamp()-interval '48 hours'
+      and s.definitions_at<=statement_timestamp()+interval '5 minutes'
   ) sources
   limit 1;
 $function$;
@@ -1273,5 +1273,6 @@ grant execute on function public.marketplace_kyc_r2_cancel_upload(uuid,text) to 
 grant execute on function public.marketplace_kyc_r2_commit_migration(uuid,uuid,text,text,bigint,text) to service_role;
 grant execute on function public.marketplace_kyc_document_scan_allows_read(uuid,text) to service_role;
 
+revoke all on function private.marketplace_kyc_r2_path_valid(uuid,text,text,text) from public,anon,authenticated;
 grant execute on function private.marketplace_kyc_r2_path_valid(uuid,text,text,text) to service_role;
 grant execute on function private.kyc_document_storage_object_exists(uuid,text) to service_role;
