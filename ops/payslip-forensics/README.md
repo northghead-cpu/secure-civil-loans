@@ -39,10 +39,8 @@ scanner API is not exposed on an unauthenticated public TCP port.
 ## Cloudflare Free capacity
 
 - The forensic dispatcher runs every 15 minutes (96 requests/day).
-- The existing financial-analysis dispatcher runs every minute (1,440
-  requests/day).
-- The combined scheduled workload is approximately 1,536 Worker invocations
-  per day, below the Workers Free 100,000-request daily allowance.
+- The existing financial-analysis dispatcher is a separate Worker. Cloudflare currently reports no Cron schedules or Worker secrets configured for it; this forensic change does not enable or alter that separate workflow.
+- The forensic dispatcher would make 96 scheduled Worker invocations per day once activated, below the Workers Free 100,000-request daily allowance.
 - Worker CPU use is limited to HMAC signing and one outbound HTTPS request.
   PDF analysis stays on the VPS and does not consume Worker CPU.
 - No Cloudflare Queue is introduced: Supabase already provides durable job
