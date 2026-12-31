@@ -1244,6 +1244,52 @@ $function$;
 revoke all on function public.get_payslip_forensics(uuid) from public,anon;
 grant execute on function public.get_payslip_forensics(uuid) to authenticated;
 
+create or replace function private.marketplace_kyc_r2_source_is_superseded(
+  p_bucket_id text,p_object_name text
+) returns boolean
+language sql stable security definer set search_path=''
+as $function$
+  select p_bucket_id='kyc-documents' and exists(
+    select 1 from public.kyc_documents d
+    where d.storage_path=p_object_name and d.storage_provider='cloudflare_r2'
+  );
+$function$;
+revoke all on function private.marketplace_kyc_r2_source_is_superseded(text,text) from public,anon;
+grant execute on function private.marketplace_kyc_r2_source_is_superseded(text,text) to authenticated;
+
+alter policy "marketplace_sensitive_storage_read_scope" on storage.objects
+using (
+  (bucket_id <> all (array['kyc-documents','payslips','payment-receipts']::text[]))
+  or (
+    (
+      split_part(name,'/',1)=(select auth.uid())::text
+      or (
+        coalesce(auth.jwt()->>'aal','')='aal2'
+        and (
+          private.has_role(auth.uid(),'admin'::app_role)
+          or private.has_role(auth.uid(),'super_admin'::app_role)
+          or private.has_role(auth.uid(),'super_user'::app_role)
+          or private.has_role(auth.uid(),'compliance_team'::app_role)
+          or (
+            bucket_id=any(array['kyc-documents','payslips']::text[])
+            and private.has_role(auth.uid(),'data_entry_team'::app_role)
+          )
+        )
+      )
+    )
+    and not private.marketplace_kyc_r2_source_is_superseded(bucket_id,name)
+  )
+);
+
+alter policy "marketplace_sensitive_storage_scan_quarantine" on storage.objects
+using (
+  (bucket_id <> all (array['kyc-documents','payslips','payment-receipts']::text[]))
+  or (
+    private.marketplace_storage_scan_allows_read(id,version)
+    and not private.marketplace_kyc_r2_source_is_superseded(bucket_id,name)
+  )
+);
+
 revoke all on function public.marketplace_kyc_r2_reserve_upload(uuid,text,text,text,date,text,bigint,text,uuid,boolean) from public,anon,authenticated;
 revoke all on function public.marketplace_kyc_r2_register_upload(uuid,text,text,bigint,text,text) from public,anon,authenticated;
 revoke all on function public.marketplace_kyc_r2_authorize_verify(uuid,uuid,text,text) from public,anon,authenticated;
