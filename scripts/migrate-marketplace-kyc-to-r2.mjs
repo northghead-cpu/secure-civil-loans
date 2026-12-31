@@ -74,6 +74,23 @@ export function verifyR2Receipt(receipt, row, digest, size) {
   }
   return true;
 }
+
+export function assertCleanScanEvidence(evidence, row, digest, size) {
+  if (!evidence || evidence.allowed !== true || evidence.verdict !== "clean"
+    || evidence.sha256 !== digest || evidence.byte_length !== size
+    || !evidence.scanned_at || !evidence.engine_version) {
+    throw new Error("R2_CLEAN_SCAN_EVIDENCE_INVALID");
+  }
+  const age = Date.now() - Date.parse(evidence.scanned_at);
+  if (!Number.isFinite(age) || age < -300000 || age > 48 * 60 * 60 * 1000) {
+    throw new Error("R2_CLEAN_SCAN_EVIDENCE_STALE");
+  }
+  if (row.storage_provider !== "cloudflare_r2" || row.storage_bucket !== R2_BUCKET
+    || !row.storage_version || row.storage_etag !== row.storage_version) {
+    throw new Error("R2_DATABASE_POINTER_INVALID");
+  }
+  return true;
+}
 function jsonHeaders(token) {
   return { authorization: "Bearer " + token, "content-type": "application/json", "cache-control": "no-store" };
 }
@@ -171,6 +188,7 @@ async function run() {
       final_provider: row.storage_provider,
       source_present: false,
       destination_verified: false,
+      scan_verified: false,
       sha256: null,
       byte_length: null,
       outcome: "pending",
@@ -183,7 +201,7 @@ async function run() {
       entry.byte_length = source.size;
       if (row.storage_provider === "supabase") {
         if (!execute) {
-          entry.outcome = "dry_run_ready";
+          entry.outcome = verifyOnly ? "not_migrated" : "dry_run_ready";
           report.push(entry);
           continue;
         }
@@ -247,6 +265,14 @@ async function run() {
         .select(KYC_COLUMNS.join(",")).eq("id", row.id).single();
       if (rereadError || !refreshed) throw new Error("DATABASE_POINTER_READBACK_FAILED");
       assertR2Row(row, refreshed, source);
+      const scanEvidence = await admin.rpc("marketplace_kyc_document_scan_evidence", {
+        p_document_id: refreshed.id,
+        p_object_id: refreshed.id,
+        p_version: refreshed.storage_version
+      });
+      if (scanEvidence.error) throw new Error("R2_SCAN_EVIDENCE_UNAVAILABLE");
+      assertCleanScanEvidence(scanEvidence.data, refreshed, source.digest, source.size);
+      entry.scan_verified = true;
       const destination = await verifyR2(refreshed, gatewayUrl, token);
       verifyR2Receipt(destination, refreshed, source.digest, source.size);
       const original = await readSource(admin, row);
@@ -270,6 +296,7 @@ async function run() {
     verified: report.filter((entry) => entry.outcome === "verified").length,
     dry_run_ready: report.filter((entry) => entry.outcome === "dry_run_ready").length,
     failed: report.filter((entry) => entry.outcome === "failed").length,
+    not_migrated: report.filter((entry) => entry.outcome === "not_migrated").length,
     originals_retained: report.filter((entry) => entry.source_present).length,
     unreferenced_objects_selected: 0,
     records: report
