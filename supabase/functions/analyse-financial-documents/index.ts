@@ -229,6 +229,15 @@ Deno.serve(async (req: Request) => {
         if (download.error || !download.data) throw Error("DOCUMENT_DOWNLOAD_FAILED");
         if (download.data.size > 12 * 1024 * 1024) throw Error("DOCUMENT_TOO_LARGE");
         bytes = new Uint8Array(await download.data.arrayBuffer());
+        const currentSource = await db.rpc("marketplace_security_source_object", {
+          p_id: source.storage_object_id,
+        });
+        if (currentSource.error || currentSource.data?.id !== source.storage_object_id
+          || currentSource.data?.bucket_id !== "kyc-documents"
+          || currentSource.data?.name !== d.storage_path
+          || currentSource.data?.version !== source.storage_object_version) {
+          throw Error("DOCUMENT_SOURCE_CHANGED");
+        }
       }
       if (bytes.byteLength > 12 * 1024 * 1024) throw Error("DOCUMENT_TOO_LARGE");
       const sha256 = hex(await crypto.subtle.digest("SHA-256", bytes));
