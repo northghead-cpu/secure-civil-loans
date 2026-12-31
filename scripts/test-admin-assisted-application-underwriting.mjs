@@ -42,9 +42,42 @@ try {
     LANGUAGE plpgsql
     AS $$ BEGIN RETURN NEW; END; $$;
 
+    CREATE FUNCTION public.preserved_test_trigger()
+    RETURNS trigger
+    LANGUAGE plpgsql
+    AS $ BEGIN RETURN NEW; END; $;
+
+    CREATE TRIGGER apply_credit_score
+    BEFORE INSERT OR UPDATE ON public.loan_applications
+    FOR EACH ROW EXECUTE FUNCTION public.preserved_test_trigger();
+
+    CREATE TRIGGER loan_auto_status
+    BEFORE INSERT ON public.loan_applications
+    FOR EACH ROW EXECUTE FUNCTION public.preserved_test_trigger();
+
+    CREATE TRIGGER loan_fraud_check
+    BEFORE INSERT ON public.loan_applications
+    FOR EACH ROW EXECUTE FUNCTION public.preserved_test_trigger();
+
+    CREATE TRIGGER protect_assisted_application_draft
+    BEFORE UPDATE ON public.loan_applications
+    FOR EACH ROW EXECUTE FUNCTION public.preserved_test_trigger();
+
+    CREATE TRIGGER sanitize_loan_application_insert_trg
+    BEFORE INSERT ON public.loan_applications
+    FOR EACH ROW EXECUTE FUNCTION public.preserved_test_trigger();
+
+    CREATE TRIGGER sanitize_loan_application_update_trg
+    BEFORE UPDATE ON public.loan_applications
+    FOR EACH ROW EXECUTE FUNCTION public.preserved_test_trigger();
+
     CREATE TRIGGER trg_audit_loan_applications
-    AFTER INSERT ON public.loan_applications
+    AFTER INSERT OR DELETE OR UPDATE ON public.loan_applications
     FOR EACH ROW EXECUTE FUNCTION public.audit_loan_application_test();
+
+    CREATE TRIGGER update_loan_applications_updated_at
+    BEFORE UPDATE ON public.loan_applications
+    FOR EACH ROW EXECUTE FUNCTION public.preserved_test_trigger();
   `);
 
   await db.exec(
@@ -63,8 +96,17 @@ try {
 
   assert.deepEqual(
     triggers,
-    ["trg_audit_loan_applications"],
-    "the obsolete underwriting trigger must be removed while the audit trigger remains",
+    [
+      "apply_credit_score",
+      "loan_auto_status",
+      "loan_fraud_check",
+      "protect_assisted_application_draft",
+      "sanitize_loan_application_insert_trg",
+      "sanitize_loan_application_update_trg",
+      "trg_audit_loan_applications",
+      "update_loan_applications_updated_at",
+    ],
+    "only the obsolete underwriting trigger must be removed; every other application trigger must remain",
   );
 
   await db.query(
