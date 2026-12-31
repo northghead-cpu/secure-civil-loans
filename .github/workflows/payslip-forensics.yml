@@ -1,26 +1,43 @@
-name: Private payslip forensics
+name: Payslip forensic code tests
 on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'ops/payslip-forensics/**'
+      - 'cloudflare/payslip-forensics-dispatcher/**'
+      - 'supabase/functions/payslip-forensics-worker/**'
+      - '.github/workflows/payslip-forensics.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'ops/payslip-forensics/**'
+      - 'cloudflare/payslip-forensics-dispatcher/**'
+      - 'supabase/functions/payslip-forensics-worker/**'
+      - '.github/workflows/payslip-forensics.yml'
   workflow_dispatch:
-  schedule:
-    - cron: '7,22,37,52 * * * *'
 permissions:
   contents: read
-  id-token: write
-concurrency:
-  group: marketplace-payslip-forensics
-  cancel-in-progress: false
 jobs:
-  scan:
-    if: github.repository == 'northghead-cpu/secure-civil-loans' && github.ref == 'refs/heads/main'
+  tests:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 5
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           persist-credentials: false
-      - name: Install pinned analysis dependencies
-        run: python3 -m pip install --only-binary=:all: -r ops/payslip-forensics/requirements.txt
-      - name: Verify pinned upstream analysis source
-        run: python3 ops/payslip-forensics/fetch_upstream.py
-      - name: Review queued documents without logging evidence
-        run: python3 ops/payslip-forensics/worker.py
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38
+        with:
+          node-version: 24
+      - name: Test worker authorization, HMAC dispatch and replay protection
+        run: |
+          node --test supabase/functions/payslip-forensics-worker/policy.test.mjs
+          node --test ops/payslip-forensics/dispatch-server.test.mjs
+          node --test cloudflare/payslip-forensics-dispatcher/worker.test.mjs
+      - name: Validate JavaScript syntax
+        run: |
+          node --check cloudflare/payslip-forensics-dispatcher/worker.js
+          node --check ops/payslip-forensics/dispatch-server.mjs
+      - name: Validate Python worker syntax
+        run: python3 -m py_compile ops/payslip-forensics/worker.py ops/payslip-forensics/analyze_to_json.py
+      - name: Type-check the Supabase forensic gateway
+        run: npx --yes --package=deno@2.9.6 deno check --node-modules-dir=auto --config=supabase/tests/edge/deno.json supabase/functions/payslip-forensics-worker/index.ts

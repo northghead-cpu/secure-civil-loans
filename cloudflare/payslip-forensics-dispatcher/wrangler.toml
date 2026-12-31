@@ -1,0 +1,11 @@
+name = "riverbanc-payslip-forensics-dispatcher"
+main = "worker.js"
+compatibility_date = "2026-12-30"
+
+[triggers]
+crons = ["*/15 * * * *"]
+
+# Configure the private Tunnel hostname as a non-secret variable:
+# RIVERBANC_FORENSICS_RUN_URL = "https://scanner.riverbanc.co.zm/run"
+# Configure the HMAC key separately:
+# wrangler secret put RIVERBANC_FORENSICS_DISPATCH_SECRET

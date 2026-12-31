@@ -1,0 +1,33 @@
+[Unit]
+Description=Riverbanc private payslip forensic dispatch API
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=riverbanc-kyc
+Group=riverbanc-kyc
+WorkingDirectory=/opt/riverbanc-payslip-forensics
+EnvironmentFile=/etc/riverbanc-payslip-forensics/worker.env
+ExecStart=/usr/bin/node /opt/riverbanc-payslip-forensics/dispatch-server.mjs
+StateDirectory=riverbanc-payslip-forensics
+StateDirectoryMode=0700
+UMask=0077
+NoNewPrivileges=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectSystem=strict
+ProtectHome=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+RestrictSUIDSGID=true
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+MemoryMax=2G
+TimeoutStopSec=30
+Restart=on-failure
+RestartSec=10
+StandardOutput=journal
+StandardError=journal
+
+[Install]
+WantedBy=multi-user.target
