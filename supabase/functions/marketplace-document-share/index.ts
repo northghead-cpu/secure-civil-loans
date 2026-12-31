@@ -1,5 +1,7 @@
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.50.0";
 import { makeDocumentShare } from "./handler.mjs";
+import { readR2KycDocument } from "../_shared/marketplace-r2.ts";
+
 
 const url = Deno.env.get("SUPABASE_URL");
 if (url !== "https://zdpeaxkormwjrgllwalq.supabase.co") {
@@ -37,12 +39,38 @@ Deno.serve(
         p_nonce: null,
       });
     },
-    async read(path: string) {
+    async read(document: Record<string, unknown>) {
+      const ownerId = typeof document.owner_id === "string" ? document.owner_id : "";
+      const path = typeof document.path === "string" ? document.path : "";
+      const version = typeof document.version === "string" ? document.version : "";
+      const documentId = typeof document.document_id === "string" ? document.document_id : "";
+      if (!ownerId || !path.startsWith(ownerId + "/") || !version || !documentId) {
+        throw Error("DOCUMENT_SOURCE_INVALID");
+      }
+      if (document.storage_provider === "cloudflare_r2") {
+        const gatewayUrl = Deno.env.get("MARKETPLACE_KYC_GATEWAY_URL") ?? "";
+        const serviceToken = Deno.env.get("MARKETPLACE_KYC_SERVICE_TOKEN") ?? "";
+        if (!gatewayUrl || !serviceToken) throw Error("DOCUMENT_READ_FAILED");
+        const result = await readR2KycDocument({
+          gatewayUrl, serviceToken, documentId, ownerId, storagePath: path,
+          version, maxBytes: 5 * 1024 * 1024,
+          expectedSha256: typeof document.sha256 === "string" ? document.sha256 : null,
+        });
+        return result.bytes;
+      }
+      if (document.storage_provider !== "supabase" && document.storage_provider != null) {
+        throw Error("DOCUMENT_SOURCE_INVALID");
+      }
       const { data, error } = await admin.storage.from("kyc-documents").download(path);
       if (error || !data || data.size < 1 || data.size > 5 * 1024 * 1024) {
         throw Error("DOCUMENT_READ_FAILED");
       }
-      return new Uint8Array(await data.arrayBuffer());
+      const bytes = new Uint8Array(await data.arrayBuffer());
+      if (bytes.byteLength !== document.size) throw Error("DOCUMENT_LENGTH_MISMATCH");
+      const digest = Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", bytes)),
+        value => value.toString(16).padStart(2,"0")).join("");
+      if (digest !== document.sha256) throw Error("DOCUMENT_HASH_MISMATCH");
+      return bytes;
     },
     async issue(
       handoffId: string,
