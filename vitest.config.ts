@@ -8,7 +8,7 @@ export default defineConfig({
     environment: "jsdom",
     globals: true,
     setupFiles: ["./src/test/setup.ts"],
-    include: ["src/**/*.{test,spec}.{ts,tsx}", "ops/marketplace-storage-gateway/**/*.test.mjs"],
+    include: ["src/**/*.{test,spec}.{ts,tsx}", "ops/marketplace-storage-gateway/gateway.test.mjs"],
   },
   resolve: {
     alias: { "@": path.resolve(__dirname, "./src") },
