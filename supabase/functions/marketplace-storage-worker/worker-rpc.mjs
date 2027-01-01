@@ -3,9 +3,15 @@ export function createWorkerRpc(client) {
     throw new Error("WORKER_DATABASE_CLIENT_REQUIRED");
   }
   const allowed = new Set([
-    "marketplace_storage_worker_source_page",
-    "marketplace_storage_worker_source_object",
-    "marketplace_storage_worker_record_scan",
+    "marketplace_security_source_page",
+    "marketplace_security_source_object",
+    "record_marketplace_storage_scan",
+    "marketplace_kyc_storage_worker_source_page",
+    "marketplace_kyc_storage_worker_source_page_for_user",
+    "marketplace_kyc_record_extraction",
+    "marketplace_mobile_storage_worker_source_page",
+    "marketplace_mobile_storage_worker_source_object",
+    "marketplace_mobile_storage_worker_record_scan",
   ]);
   return async function workerRpc(name, args) {
     if (!allowed.has(name)) {

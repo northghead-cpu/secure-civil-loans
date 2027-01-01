@@ -4,8 +4,12 @@ import { promisify } from "node:util";
 import { mkdtemp, writeFile, rm, chmod } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { createR2S3Store } from "../marketplace-storage-gateway/r2-s3.mjs";
+import { digest } from "./envelope.mjs";
+
 const run = promisify(execFile);
 export const PROJECT_URL = "https://zdpeaxkormwjrgllwalq.supabase.co";
+
 export async function boundedBytes(body, limit = 32 * 1024 * 1024) {
   const chunks = [];
   let size = 0;
@@ -19,7 +23,29 @@ export async function boundedBytes(body, limit = 32 * 1024 * 1024) {
   }
   return Buffer.concat(chunks);
 }
-export function sourceFromEnv(env = process.env, request = fetch) {
+
+function documentR2FromEnv(env) {
+  if (
+    env.KYC_DOCUMENT_R2_ACCOUNT_ID !== "4935df3da5f38d2176bf5c6e8bb0a42a" ||
+    env.KYC_DOCUMENT_R2_BUCKET !== "riverbanc-marketplace-documents-primary" ||
+    !env.KYC_DOCUMENT_R2_ACCESS_KEY_ID ||
+    !env.KYC_DOCUMENT_R2_SECRET_ACCESS_KEY
+  ) {
+    throw Error("DOCUMENT_R2_READ_CONFIGURATION_REQUIRED");
+  }
+  return createR2S3Store({
+    accountId: env.KYC_DOCUMENT_R2_ACCOUNT_ID,
+    bucket: env.KYC_DOCUMENT_R2_BUCKET,
+    accessKeyId: env.KYC_DOCUMENT_R2_ACCESS_KEY_ID,
+    secretAccessKey: env.KYC_DOCUMENT_R2_SECRET_ACCESS_KEY,
+  });
+}
+
+export function sourceFromEnv(
+  env = process.env,
+  request = fetch,
+  injectedDocumentStore = null,
+) {
   const key = env.MARKETPLACE_KYC_WORKER_TOKEN ?? env.MARKETPLACE_STORAGE_WORKER_TOKEN;
   if (!key || !/^[A-Za-z0-9_-]{43,128}$/.test(key))
     throw Error("MARKETPLACE_WORKER_TOKEN_REQUIRED");
@@ -36,14 +62,27 @@ export function sourceFromEnv(env = process.env, request = fetch) {
         body: JSON.stringify(args),
         signal: AbortSignal.timeout(30000),
         cache: "no-store",
+        redirect: "error",
       },
     );
     if (!response.ok) throw Error("SOURCE_RPC_FAILED");
     return response;
   };
+  let documentStore = injectedDocumentStore;
+  const r2Store = () => {
+    if (!documentStore) documentStore = documentR2FromEnv(env);
+    return documentStore;
+  };
+
   return {
     page: async (after, before) =>
       (await call({ action: "page", after, before })).json(),
+    kycPage: async (after, before, userId) =>
+      (await call({ action: "kyc-page", after, before, user_id: userId })).json(),
+    mobilePage: async (after, before) =>
+      (await call({ action: "mobile-page", after, before })).json(),
+    mobileObject: async (id, version) =>
+      (await call({ action: "mobile-object", id, version })).json(),
     async read(item) {
       if (
         !["kyc-documents", "payslips", "payment-receipts", "riverbanc-marketplace-documents-primary"].includes(
@@ -55,17 +94,57 @@ export function sourceFromEnv(env = process.env, request = fetch) {
           .some((x) => !x || x === "." || x === ".." || x.includes("\\"))
       )
         throw Error("INVALID_SOURCE_PATH");
+
+      if (item.bucket_id === "riverbanc-marketplace-documents-primary") {
+        const ownerId = item.metadata?.owner_id;
+        const expectedSha = item.metadata?.sha256;
+        const expectedSize = Number(item.metadata?.size);
+        if (
+          typeof ownerId !== "string" ||
+          !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(ownerId) ||
+          typeof expectedSha !== "string" ||
+          !/^[0-9a-f]{64}$/.test(expectedSha) ||
+          !Number.isSafeInteger(expectedSize) ||
+          expectedSize < 1 ||
+          expectedSize > 10 * 1024 * 1024 ||
+          typeof item.version !== "string" ||
+          !item.version ||
+          item.version.length > 128
+        ) {
+          throw Error("R2_SOURCE_METADATA_INVALID");
+        }
+        const result = await r2Store().get(item.name, 10 * 1024 * 1024, item.version);
+        if (!result) throw Error("R2_SOURCE_UNAVAILABLE");
+        const actualSha = digest(Buffer.from(result.bytes));
+        if (
+          result.etag !== item.version ||
+          result.size !== expectedSize ||
+          result.bytes.byteLength !== expectedSize ||
+          result.metadata?.owner_id !== ownerId ||
+          result.metadata?.sha256 !== expectedSha ||
+          actualSha !== expectedSha
+        ) {
+          result.bytes.fill(0);
+          throw Error("R2_SOURCE_INTEGRITY_FAILED");
+        }
+        const bytes = Buffer.from(result.bytes);
+        result.bytes.fill(0);
+        return bytes;
+      }
+
       const response = await call({
         action: "read",
         id: item.id,
         version: item.version,
       });
-      if (!response.ok || !response.body) throw Error("SOURCE_READ_FAILED");
+      if (!response.body) throw Error("SOURCE_READ_FAILED");
       return boundedBytes(response.body, 10 * 1024 * 1024);
     },
     recordScan: async (item, sha, verdict, engine) => {
+      const mobile = item.source_kind === "mobile_document" ||
+        item.metadata?.source_kind === "mobile_document";
       await call({
-        action: "scan",
+        action: mobile ? "mobile-scan" : "scan",
         id: item.id,
         version: item.version,
         sha256: sha,
@@ -74,8 +153,25 @@ export function sourceFromEnv(env = process.env, request = fetch) {
         definitions_at: engine.definitions_at,
       });
     },
+    recordExtraction: async (item, sha, extraction) => {
+      await call({
+        action: "extract",
+        id: item.id,
+        version: item.version,
+        document_id: item.metadata?.document_id,
+        storage_object_id: item.id,
+        object_version: item.version,
+        sha256: sha,
+        fields: extraction.fields,
+        confidence: extraction.confidence,
+        status: extraction.status,
+        issues: extraction.issues,
+        engine: extraction.engine,
+      });
+    },
   };
 }
+
 export async function destinationFromEnv(env = process.env) {
   for (const key of [
     "KYC_BACKUP_S3_ENDPOINT",
@@ -134,6 +230,7 @@ export async function destinationFromEnv(env = process.env) {
     },
   };
 }
+
 export function clamScanner(env = process.env) {
   const args = env.CLAMAV_DATABASE_DIR
     ? ["--database", env.CLAMAV_DATABASE_DIR]

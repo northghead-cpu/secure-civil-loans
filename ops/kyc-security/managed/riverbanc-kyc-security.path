@@ -1,0 +1,10 @@
+[Unit]
+Description=Dispatch KYC processing when an authenticated request is queued
+After=riverbanc-marketplace-storage-gateway.service
+
+[Path]
+PathExists=/run/riverbanc-kyc-dispatch/request.json
+Unit=riverbanc-kyc-security.service
+
+[Install]
+WantedBy=multi-user.target

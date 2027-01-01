@@ -1,11 +1,43 @@
 import process from "node:process";
-import { readFile, stat } from "node:fs/promises";
+import { readFile, stat, lstat, unlink } from "node:fs/promises";
 import { sourceFromEnv, destinationFromEnv, clamScanner } from "./adapters.mjs";
-import { runBackup, verifyRestore } from "./worker.mjs";
+import { runBackup, verifyRestore, runKycProcessing } from "./worker.mjs";
 async function main() {
   const mode = process.argv[2];
-  if (!["backup", "verify-restore"].includes(mode))
+  if (!["backup", "verify-restore", "process-kyc"].includes(mode))
     throw Error("MODE_REQUIRED");
+  if (mode === "process-kyc") {
+    const requestPath = "/run/riverbanc-kyc-dispatch/request.json";
+    const metadata = await lstat(requestPath);
+    if (!metadata.isFile() || metadata.isSymbolicLink() || (metadata.mode & 0o022) !== 0) {
+      throw Error("KYC_PROCESSING_REQUEST_INVALID");
+    }
+    const request = JSON.parse(await readFile(requestPath, "utf8"));
+    const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+    if (
+      !request || typeof request !== "object" || Array.isArray(request) ||
+      Object.keys(request).sort().join(",") !== "request_id,requested_at,user_id" ||
+      !uuid.test(request.request_id ?? "") ||
+      !uuid.test(request.user_id ?? "") ||
+      typeof request.requested_at !== "string" ||
+      !Number.isFinite(Date.parse(request.requested_at)) ||
+      Date.parse(request.requested_at) > Date.now() + 300000 ||
+      Date.now() - Date.parse(request.requested_at) > 24 * 60 * 60 * 1000
+    ) {
+      throw Error("KYC_PROCESSING_REQUEST_INVALID");
+    }
+    // Remove the one-shot marker before starting work so PathExists does not
+    // continuously retrigger the service. A failed run can be queued again.
+    await unlink(requestPath);
+    const result = await runKycProcessing({
+      source: sourceFromEnv(),
+      scanner: clamScanner(),
+      userId: request.user_id,
+    });
+    console.log(JSON.stringify({ ...result, request_id: request.request_id })); // Counts and engine only; no borrower paths or document data.
+    if (!result.processing_complete || result.failed) process.exitCode = 2;
+    return;
+  }
   const destination = await destinationFromEnv();
   if (mode === "backup") {
     if (!process.env.KYC_BACKUP_PUBLIC_KEY_FILE)

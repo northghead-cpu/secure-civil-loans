@@ -41,14 +41,44 @@ type Document = {
   rejection_reason: string | null;
   intake_source: string | null;
 };
+type KycExtraction = {
+  document_id: string;
+  document_type: string;
+  document_side: string | null;
+  pay_period: string | null;
+  validation_status: string;
+  extraction_status: "extracted" | "review_required" | "infected" | "scan_error" | "unsupported" | null;
+  fields: Record<string, unknown>;
+  confidence: number;
+  issues: string[];
+  engine: string | null;
+  extracted_at: string | null;
+};
+const displayFieldLabel = (key: string) =>
+  key.replace(/_/g, " ").replace(/\b\w/g, (letter) => letter.toUpperCase());
+const displayFieldValue = (value: unknown): string => {
+  if (value === null || value === undefined || value === "") return "Not extracted";
+  if (typeof value === "string" || typeof value === "number" || typeof value === "boolean") {
+    return String(value);
+  }
+  try {
+    return JSON.stringify(value);
+  } catch {
+    return "Unavailable";
+  }
+};
 export default function UsersKYC() {
   const { hasRole, permissions } = useRBAC();
   const canPerformIntake = permissions.canEditProfiles && permissions.canUploadDocuments;
   const canInspectDocuments = hasRole("admin") || hasRole("data_entry_team") || hasRole("compliance_team") || hasRole("super_admin");
   const canReviewKyc = hasRole("compliance_team") || hasRole("super_admin");
+  const canViewExtractions = hasRole("admin") || hasRole("compliance_team") || hasRole("super_admin");
   const [profiles, setProfiles] = useState<Profile[]>([]);
   const [selected, setSelected] = useState<Profile | null>(null);
   const [documents, setDocuments] = useState<Document[]>([]);
+  const [extractions, setExtractions] = useState<KycExtraction[]>([]);
+  const [extractionsLoading, setExtractionsLoading] = useState(false);
+  const [extractionError, setExtractionError] = useState(false);
   const [documentRefreshVersion, setDocumentRefreshVersion] = useState(0);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(false);
@@ -56,6 +86,8 @@ export default function UsersKYC() {
   const [documentsLoading, setDocumentsLoading] = useState(false);
   const [reason, setReason] = useState("");
   const [saving, setSaving] = useState(false);
+  const [processingKyc, setProcessingKyc] = useState(false);
+  const [processingAccepted, setProcessingAccepted] = useState(false);
   const [payrollChecks, setPayrollChecks] = useState<Record<string, { busy: boolean; flags?: PayslipReviewFlag[]; confidence?: number | null; method?: string; extracted?: { name: string | null; employee: string | null; period: string | null; gross: number | null; deductions: number | null; net: number | null }; error?: string }>>({});
   const selectionGeneration = useRef(0);
   const checkPayslip = async (document: Document) => {
@@ -140,6 +172,7 @@ export default function UsersKYC() {
   useEffect(() => {
     const generation = ++selectionGeneration.current;
     setPayrollChecks({});
+    setProcessingAccepted(false);
     if (!selected) return;
     let active = true;
     setDocuments([]);
@@ -170,6 +203,66 @@ export default function UsersKYC() {
       selectionGeneration.current = generation + 1;
     };
   }, [selected, documentRefreshVersion]);
+
+  const selectedUserId = selected?.user_id;
+  useEffect(() => {
+    let active = true;
+    if (!selectedUserId || !canViewExtractions) {
+      setExtractions([]);
+      setExtractionsLoading(false);
+      setExtractionError(false);
+      return;
+    }
+
+    setExtractions([]);
+    setExtractionsLoading(true);
+    setExtractionError(false);
+    void (async () => {
+      try {
+        const { data, error } = await untypedDb.rpc(
+          "get_marketplace_kyc_document_extractions",
+          { p_user_id: selectedUserId },
+        );
+        if (error) throw error;
+        if (active) {
+          setExtractions(Array.isArray(data) ? data as KycExtraction[] : []);
+        }
+      } catch {
+        if (active) setExtractionError(true);
+      } finally {
+        if (active) setExtractionsLoading(false);
+      }
+    })();
+
+    return () => {
+      active = false;
+    };
+  }, [selectedUserId, documentRefreshVersion, canViewExtractions]);
+
+  const startKycProcessing = async () => {
+    if (!selected || !canReviewKyc || processingKyc || !selected.kyc_submitted_at) return;
+    setProcessingKyc(true);
+    setProcessingAccepted(false);
+    try {
+      const { data, error } = await supabase.functions.invoke(
+        "marketplace-kyc-processing-trigger",
+        { body: { user_id: selected.user_id } },
+      );
+      if (error || data?.accepted !== true) {
+        throw error ?? new Error("Processing request was not accepted.");
+      }
+      setProcessingAccepted(true);
+      toast.success("Secure KYC processing request accepted.");
+    } catch {
+      toast.error("KYC processing could not be queued. Check the submission and your compliance MFA session.");
+    } finally {
+      setProcessingKyc(false);
+    }
+  };
+  const refreshKycExtractions = () => {
+    setProcessingAccepted(false);
+    setDocumentRefreshVersion((version) => version + 1);
+  };
   const openDocument = async (document: Document) => {
     try {
       await openPrivateStorageDocument("kyc-documents", document.storage_path, "view", "Riverbanc_KYC_document", document.id);
@@ -209,6 +302,10 @@ export default function UsersKYC() {
       setSaving(false);
     }
   };
+  const needsProcessingCount = documents.filter((document) => {
+    const result = extractions.find((item) => item.document_id === document.id);
+    return !result || result.extraction_status !== "extracted";
+  }).length;
   const counts = {
     review: profiles.filter((p) => p.kyc_status === "IN_REVIEW").length,
     verified: profiles.filter((p) =>
@@ -307,8 +404,48 @@ export default function UsersKYC() {
                 </p>
               ) : (
                 <div className="space-y-2">
-                  {documents.map((d) => (
-                    <div key={d.id} className="rounded border p-3">
+                  {canViewExtractions && (
+                    <section className="rounded border p-3 space-y-2" aria-live="polite">
+                      <h3 className="font-medium">Automated KYC extraction</h3>
+                      {extractionsLoading ? (
+                        <p className="text-sm text-muted-foreground">Loading saved extraction results…</p>
+                      ) : extractionError ? (
+                        <p role="alert" className="text-sm">Extraction results could not be loaded. Refresh the evidence before making a decision.</p>
+                      ) : (
+                        <p className="text-sm text-muted-foreground">
+                          {extractions.length} document extraction result{extractions.length === 1 ? "" : "s"} saved for this submission. All identity matches and document authenticity still require human verification.
+                        </p>
+                      )}
+                      {canReviewKyc && selected.kyc_submitted_at && !extractionsLoading && !extractionError && documents.length > 0 && needsProcessingCount > 0 && (
+                        <Button
+                          size="sm"
+                          disabled={processingKyc || documentsLoading || documentError}
+                          onClick={() => void startKycProcessing()}
+                        >
+                          {processingKyc ? "Queueing secure processing…" : "Run / re-run secure KYC processing"}
+                        </Button>
+                      )}
+                      {canReviewKyc && selected.kyc_submitted_at && !extractionsLoading && !extractionError && documents.length > 0 && (
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          disabled={processingKyc || documentsLoading}
+                          onClick={refreshKycExtractions}
+                        >
+                          Refresh extraction results
+                        </Button>
+                      )}
+                      {processingAccepted && (
+                        <p role="status" className="text-sm text-muted-foreground">
+                          One-shot processing request accepted. Refresh these results after the worker finishes. Extraction is advisory; a compliance officer must verify the original evidence.
+                        </p>
+                      )}
+                    </section>
+                  )}
+                  {documents.map((d) => {
+                    const extraction = extractions.find((result) => result.document_id === d.id);
+                    return (
+                    <div key={d.id} className="rounded border p-3 space-y-2">
                       <p>
                         {d.document_type}{d.document_side ? " · " + d.document_side : ""} {d.pay_period} · {d.validation_status}
                       </p>
@@ -324,6 +461,50 @@ export default function UsersKYC() {
                         Open {d.document_type.toLowerCase().replace(/_/g, " ")}{" "}
                         evidence
                       </Button>
+                      {canViewExtractions && (
+                        <section className="mt-3 space-y-2 rounded bg-muted/40 p-3" aria-label={`Automated extraction for ${d.document_type}`}>
+                          {!extraction ? (
+                            <p className="text-sm text-muted-foreground">
+                              {extractionsLoading ? "Extraction pending…" : extractionError ? "Extraction status unavailable." : "No saved extraction result for this document yet."}
+                            </p>
+                          ) : (
+                            <>
+                              <div className="flex flex-wrap items-center justify-between gap-2">
+                                <p className="text-sm font-medium">
+                                  Extraction: {displayFieldLabel(extraction.extraction_status || "pending")}
+                                </p>
+                                <p className="text-xs text-muted-foreground">
+                                  OCR confidence: {Number.isFinite(extraction.confidence) ? `${extraction.confidence.toFixed(1)}%` : "Not available"}
+                                </p>
+                              </div>
+                              {extraction.engine && <p className="text-xs text-muted-foreground">Engine: {extraction.engine}</p>}
+                              {Object.keys(extraction.fields || {}).length > 0 ? (
+                                <dl className="grid grid-cols-1 sm:grid-cols-2 gap-x-4 gap-y-2 text-sm">
+                                  {Object.entries(extraction.fields).map(([key, value]) => (
+                                    <div key={key} className="min-w-0">
+                                      <dt className="text-xs text-muted-foreground">{displayFieldLabel(key)}</dt>
+                                      <dd className="break-words">{displayFieldValue(value)}</dd>
+                                    </div>
+                                  ))}
+                                </dl>
+                              ) : (
+                                <p className="text-sm text-muted-foreground">No structured fields could be extracted.</p>
+                              )}
+                              {extraction.issues?.length > 0 && (
+                                <div className="space-y-1">
+                                  <p className="text-xs font-medium">Review flags</p>
+                                  <ul className="list-disc pl-5 text-xs">
+                                    {extraction.issues.map((issue) => <li key={issue}>{displayFieldLabel(issue)}</li>)}
+                                  </ul>
+                                </div>
+                              )}
+                              {extraction.extracted_at && (
+                                <p className="text-xs text-muted-foreground">Processed {new Date(extraction.extracted_at).toLocaleString()}</p>
+                              )}
+                            </>
+                          )}
+                        </section>
+                      )}
                       {d.document_type === "PAYSLIP" && canInspectDocuments && (
                         <div className="mt-3 space-y-2">
                           <PayslipForensics key={d.id} documentId={d.id} />
@@ -341,7 +522,8 @@ export default function UsersKYC() {
                         </div>
                       )}
                     </div>
-                  ))}
+                    );
+                  })}
                   {!documents.length && (
                     <p>No submitted evidence is recorded.</p>
                   )}
@@ -366,6 +548,7 @@ export default function UsersKYC() {
                         saving ||
                         documentsLoading ||
                         documentError ||
+                        (canViewExtractions && (extractionsLoading || extractionError)) ||
                         !documents.length ||
                         ["COMPLETED", "VERIFIED"].includes(
                           selected.kyc_status || "",
