@@ -123,7 +123,15 @@ test("Internal failures do not disclose source paths or credentials", async () =
       throw Error("sensitive internal source path");
     },
   });
-  const response = await handler(req({ action: "scan", id, version: "v1" }));
+  const response = await handler(req({
+    action: "scan",
+    id,
+    version: "v1",
+    sha256: "a".repeat(64),
+    verdict: "clean",
+    engine: "ClamAV synthetic-test",
+    definitions_at: "2027-01-01T00:00:00.000Z",
+  }));
   assert.equal(response.status, 503);
   assert.ok(!(await response.text()).includes("sensitive"));
 });
