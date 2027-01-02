@@ -327,11 +327,16 @@ export async function runKycProcessing({
       if (
         typeof item?.id !== "string" ||
         !UUID.test(item.id) ||
-        item.bucket_id !== "kyc-documents" ||
+        !(["kyc-documents", "riverbanc-marketplace-documents-primary"].includes(item.bucket_id)) ||
         typeof item.name !== "string" ||
         !UUID.test(item.metadata?.document_id ?? "") ||
         !UUID.test(item.metadata?.owner_id ?? "") ||
-        item.metadata?.storage_provider !== "supabase" ||
+        !(
+          (item.bucket_id === "kyc-documents" &&
+            (!item.metadata?.storage_provider || item.metadata.storage_provider === "supabase")) ||
+          (item.bucket_id === "riverbanc-marketplace-documents-primary" &&
+            item.metadata?.storage_provider === "cloudflare_r2")
+        ) ||
         !KYC_DOCUMENT_TYPES.has(item.metadata?.document_type) ||
         item.name.split("/").length !== 2 ||
         item.name.split("/")[0] !== item.metadata.owner_id ||
@@ -427,8 +432,9 @@ export async function runKycProcessing({
     processed_at: before,
     engine,
     ...counts,
-    processing_complete: counts.selected > 0 &&
-      counts.failed === 0 &&
+    // An empty page is a successful no-op: the same one-shot may have been
+    // queued solely to wake pending payslip-forensics jobs after KYC was scanned.
+    processing_complete: counts.failed === 0 &&
       counts.infected === 0 &&
       counts.scan_errors === 0 &&
       counts.unsupported === 0,

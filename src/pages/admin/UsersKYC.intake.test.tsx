@@ -3,10 +3,10 @@ import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import UsersKYC from "./UsersKYC";
 
 const mocks = vi.hoisted(() => ({
-  edit: true, upload: true, read: vi.fn(), rpc: vi.fn(), invoke: vi.fn(), single: vi.fn(),
+  edit: true, upload: true, role: "admin", read: vi.fn(), rpc: vi.fn(), invoke: vi.fn(), single: vi.fn(),
 }));
 vi.mock("@/hooks/useRBAC", () => ({ useRBAC: () => ({
-  hasRole: (role: string) => role === "admin",
+  hasRole: (role: string) => role === mocks.role,
   permissions: { canEditProfiles: mocks.edit, canUploadDocuments: mocks.upload },
 }) }));
 vi.mock("@/lib/readAllRows", () => ({ readAllRows: mocks.read }));
@@ -19,7 +19,7 @@ vi.mock("sonner", () => ({ toast: { error: vi.fn(), success: vi.fn(), warning: v
 
 beforeEach(() => {
   vi.clearAllMocks();
-  mocks.edit = true; mocks.upload = true;
+  mocks.edit = true; mocks.upload = true; mocks.role = "admin";
   mocks.read.mockResolvedValue([{ user_id: "borrower", full_name: "Test Borrower", nrc_number: null, kyc_status: "PENDING", kyc_review_revision: "revision-a" }]);
   mocks.single.mockResolvedValue({ data: { full_name: "Test Borrower", kyc_review_revision: "revision-a" }, error: null });
   mocks.rpc.mockResolvedValue({ error: null });
@@ -72,4 +72,27 @@ it("does not offer intake when document-upload permission is absent", async () =
   render(<UsersKYC />);
   await screen.findByText("Test Borrower");
   expect(screen.queryByLabelText("Customer email")).not.toBeInTheDocument();
+});
+
+it("exposes completed-profile reassessment only to Super Admin", async () => {
+  mocks.role = "super_admin";
+  mocks.read.mockResolvedValue([{
+    user_id: "legacy-borrower", full_name: "Legacy Borrower",
+    nrc_number: "123456/78/9", kyc_status: "COMPLETED",
+    kyc_review_revision: "legacy-revision",
+  }]);
+  mocks.single.mockResolvedValue({
+    data: {
+      full_name: "Legacy Borrower", nrc_number: "123456/78/9",
+      phone: "+260971234567", employer: "Ministry",
+      employee_number: "EMP-1", kyc_review_revision: "legacy-revision",
+    },
+    error: null,
+  });
+  render(<UsersKYC />);
+  await screen.findByRole("option", { name: /Legacy Borrower.*COMPLETED/ });
+  fireEvent.change(screen.getByLabelText("Customer"), { target: { value: "legacy-borrower" } });
+  await screen.findByText(/Previously approved profile — full reassessment required/);
+  expect(screen.getByLabelText(/Reason for reassessment/i)).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: /Submit full reassessment for review/i })).toBeDisabled();
 });

@@ -2,6 +2,7 @@ import process from "node:process";
 import { readFile, stat, lstat, unlink } from "node:fs/promises";
 import { sourceFromEnv, destinationFromEnv, clamScanner } from "./adapters.mjs";
 import { runBackup, verifyRestore, runKycProcessing } from "./worker.mjs";
+import { writeForensicsDispatchMarker } from "./forensics-dispatch.mjs";
 async function main() {
   const mode = process.argv[2];
   if (!["backup", "verify-restore", "process-kyc"].includes(mode))
@@ -34,8 +35,21 @@ async function main() {
       scanner: clamScanner(),
       userId: request.user_id,
     });
-    console.log(JSON.stringify({ ...result, request_id: request.request_id })); // Counts and engine only; no borrower paths or document data.
-    if (!result.processing_complete || result.failed) process.exitCode = 2;
+    let forensicDispatch = null;
+    if (result.processing_complete && !result.failed) {
+      forensicDispatch = await writeForensicsDispatchMarker({
+        requestId: request.request_id,
+        userId: request.user_id,
+      });
+    }
+    console.log(JSON.stringify({
+      ...result,
+      request_id: request.request_id,
+      forensic_dispatch_accepted: forensicDispatch?.accepted === true,
+    })); // Counts only; no borrower paths or document data.
+    if (!result.processing_complete || result.failed || forensicDispatch?.accepted !== true) {
+      process.exitCode = 2;
+    }
     return;
   }
   const destination = await destinationFromEnv();

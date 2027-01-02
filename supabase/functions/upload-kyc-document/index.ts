@@ -8,7 +8,6 @@ import { deleteMarketplaceOrphan, putMarketplaceDocument, type MarketplaceDocume
 Deno.serve(async (req: Request) => {
   const cors=corsHeadersFor(req,"POST");
   const url=Deno.env.get("SUPABASE_URL")!;
-  if (url==="https://mioppvtzbaixeeuxkroo.supabase.co" && ["http://localhost:4173","http://127.0.0.1:4173","https://riverbanc-tech-dnye0t1qi-riverbank1.vercel.app"].includes(req.headers.get("origin")??"")) cors["Access-Control-Allow-Origin"]=req.headers.get("origin")!;
   const json=(status:number,error:unknown)=>new Response(JSON.stringify(error),{status,headers:{...cors,"Content-Type":"application/json","Cache-Control":"no-store","X-Content-Type-Options":"nosniff"}});
   if(req.method==="OPTIONS")return new Response("ok",{headers:cors});
   if(req.method!=="POST")return json(405,{error:"METHOD_NOT_ALLOWED"});
@@ -18,20 +17,22 @@ Deno.serve(async (req: Request) => {
     const client=createClient(url,Deno.env.get("SUPABASE_ANON_KEY")!,{global:{headers:{Authorization:header}},auth:{persistSession:false,autoRefreshToken:false}});
     const {data:{user},error}=await client.auth.getUser(header.slice(7));
     if(error||!user)return json(401,{error:"AUTH_REQUIRED"});
-    // Current account/role restrictions, including privileged MFA, are checked
-    // by the same invoker guard used by the KYC database workflows.
-    const {error:accessError}=await client.rpc("require_document_upload_session");
-    if(accessError)return json(403,{error:"UPLOAD_NOT_AUTHORIZED"});
+    // Read the target before selecting the invoker guard. Borrower uploads,
+    // normal assisted uploads and legacy reassessments have distinct server-side
+    // authorization paths; never require a borrower session for staff uploads.
     const target=new URL(req.url).searchParams.get("target_user_id");
     const ownerId=target??user.id;
     const kind=new URL(req.url).searchParams.get("kind");
+    const reassessment=new URL(req.url).searchParams.get("reassessment")==="1";
     if(!["nrc","nrc-front","nrc-back","payslip","introductory-letter","bank-statement"].includes(kind??""))return json(400,{error:"INVALID_DOCUMENT_KIND"});
-    if(kind==="bank-statement"&&!target)return json(403,{error:"UPLOAD_NOT_AUTHORIZED"});
-    const checkTarget=()=>kind==="bank-statement"
-      ? client.rpc("require_manual_bank_statement_target",{_user_id:target!})
-      : target
-        ? client.rpc("require_assisted_kyc_target",{_user_id:target})
-        : client.rpc("require_document_upload_session");
+    if((kind==="bank-statement"||reassessment)&&!target)return json(403,{error:"UPLOAD_NOT_AUTHORIZED"});
+    const checkTarget=()=>reassessment
+      ? client.rpc("require_assisted_kyc_reassessment_target",{_user_id:target!})
+      : kind==="bank-statement"
+        ? client.rpc("require_manual_bank_statement_target",{_user_id:target!})
+        : target
+          ? client.rpc("require_assisted_kyc_target",{_user_id:target})
+          : client.rpc("require_document_upload_session");
     const {error:targetError}=await checkTarget();
     if(targetError)return json(403,{error:"UPLOAD_NOT_AUTHORIZED"});
     if(req.headers.get("content-encoding") && req.headers.get("content-encoding")!=="identity")return json(415,{error:"CONTENT_ENCODING_NOT_SUPPORTED"});
@@ -90,7 +91,11 @@ Deno.serve(async (req: Request) => {
       return json(503,{error:"UPLOAD_UNAVAILABLE"});
     }
     if(kind==="bank-statement"){
-      const {error:recordError}=await client.rpc("record_manual_bank_statement",{_user_id:ownerId,_storage_path:path});
+      const {error:recordError}=reassessment
+        ? await client.rpc("record_manual_bank_statement_reassessment",{_user_id:ownerId,_storage_path:path})
+        : target
+          ? await client.rpc("record_manual_bank_statement",{_user_id:ownerId,_storage_path:path})
+          : await client.rpc("record_borrower_bank_statement",{_storage_path:path});
       if(recordError){
         try{await deleteMarketplaceOrphan({gatewayUrl,serviceToken,ownerId,storagePath:path});}catch{/* retain server audit/cleanup state; never delete an unverified object */}
         return json(recordError.code==="42501"?403:503,{error:recordError.code==="42501"?"UPLOAD_NOT_AUTHORIZED":"UPLOAD_UNAVAILABLE"});

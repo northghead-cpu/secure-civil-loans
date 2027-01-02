@@ -28,6 +28,12 @@ type ManualReview = {
   grossSalary: number;
   netSalary: number;
   payrollDeductions: number;
+  payrollMonthlyLoanRepayments: number | null;
+  existingDebtService: number | null;
+  existingDtiPercent: number | null;
+  oneThirdNetLimit: number | null;
+  remainingOneThirdCapacity: number | null;
+  estimatedDisposableIncome: number | null;
   externalMonthlyRepayments: number | null;
   estimatedMonthlyExpenses: number | null;
   sourceScanStatus: "clean" | "not_scanned" | "partial";
@@ -50,13 +56,16 @@ const money = (value: number | null | undefined) =>
 
 const optionalNumber = (value: string) =>
   value.trim() === "" ? null : Number(value);
+const noopFinancialChange = (_values: FinancialInputs) => {};
 
 export default function AssistedFinancialReview({
   userId,
-  onFinancialsChange,
+  onFinancialsChange = noopFinancialChange,
+  onReviewSaved,
 }: {
   userId: string;
-  onFinancialsChange: (values: FinancialInputs) => void;
+  onFinancialsChange?: (values: FinancialInputs) => void;
+  onReviewSaved?: () => void | Promise<void>;
 }) {
   const [automatic, setAutomatic] = useState<AutomaticPreview | null>(null);
   const [review, setReview] = useState<ManualReview | null>(null);
@@ -64,6 +73,7 @@ export default function AssistedFinancialReview({
   const [gross, setGross] = useState("");
   const [net, setNet] = useState("");
   const [payrollDeductions, setPayrollDeductions] = useState("");
+  const [payrollLoanRepayments, setPayrollLoanRepayments] = useState("");
   const [externalRepayments, setExternalRepayments] = useState("");
   const [monthlyExpenses, setMonthlyExpenses] = useState("");
   const [notes, setNotes] = useState("");
@@ -105,25 +115,11 @@ export default function AssistedFinancialReview({
 
   useEffect(() => {
     let active = true;
-    let timer: ReturnType<typeof setTimeout>;
-    const poll = async () => {
-      try {
-        await refresh();
-        if (active) setError(null);
-      } catch {
-        if (active) setError("Financial review could not be loaded. Refresh the page and try again.");
-      } finally {
-        if (active) {
-          setLoading(false);
-          timer = setTimeout(() => void poll(), 5000);
-        }
-      }
-    };
-    void poll();
-    return () => {
-      active = false;
-      clearTimeout(timer);
-    };
+    void refresh()
+      .then(() => { if (active) setError(null); })
+      .catch(() => { if (active) setError("Financial review could not be loaded. Refresh the page and try again."); })
+      .finally(() => { if (active) setLoading(false); });
+    return () => { active = false; };
   }, [refresh]);
 
   const submit = async (event: FormEvent<HTMLFormElement>) => {
@@ -132,6 +128,7 @@ export default function AssistedFinancialReview({
     const grossValue = optionalNumber(gross);
     const netValue = optionalNumber(net);
     const payrollValue = optionalNumber(payrollDeductions);
+    const payrollLoanValue = optionalNumber(payrollLoanRepayments);
     const externalValue = optionalNumber(externalRepayments);
     const expensesValue = optionalNumber(monthlyExpenses);
 
@@ -139,20 +136,27 @@ export default function AssistedFinancialReview({
       grossValue == null ||
       netValue == null ||
       payrollValue == null ||
+      payrollLoanValue == null ||
+      externalValue == null ||
+      expensesValue == null ||
       !Number.isFinite(grossValue) ||
       !Number.isFinite(netValue) ||
       !Number.isFinite(payrollValue) ||
-      (externalValue != null && !Number.isFinite(externalValue)) ||
-      (expensesValue != null && !Number.isFinite(expensesValue)) ||
+      !Number.isFinite(payrollLoanValue) ||
+      !Number.isFinite(externalValue) ||
+      !Number.isFinite(expensesValue) ||
       grossValue <= 0 ||
       netValue <= 0 ||
       netValue > grossValue ||
       payrollValue < 0 ||
+      payrollLoanValue < 0 ||
+      payrollLoanValue > payrollValue ||
       Math.abs(grossValue - payrollValue - netValue) > 0.05 ||
-      (externalValue != null && externalValue < 0) ||
-      (expensesValue != null && expensesValue < 0)
+      externalValue < 0 ||
+      expensesValue < 0 ||
+      notes.trim().length < 10
     ) {
-      setError("Enter figures that reconcile: gross salary minus total payslip deductions must equal net salary. Leave unverified bank figures blank.");
+      setError("Enter reconciled salary figures, payroll loan repayments, verified external repayments, assessed living expenses and review notes. Payroll loan repayments cannot exceed total deductions.");
       return;
     }
 
@@ -165,25 +169,27 @@ export default function AssistedFinancialReview({
         _gross_salary: grossValue,
         _net_salary: netValue,
         _payroll_deductions: payrollValue,
+        _payroll_monthly_loan_repayments: payrollLoanValue,
         _external_monthly_repayments: externalValue,
         _estimated_monthly_expenses: expensesValue,
-        _review_notes: notes.trim() || null,
+        _review_notes: notes.trim(),
       });
       if (result.error) throw result.error;
       await refresh();
+      await onReviewSaved?.();
       setSavedMessage("Staff-reviewed figures saved and audit logged.");
     } catch (cause) {
       const message = cause instanceof Error ? cause.message : "";
       setError(
-        message.includes("Three distinct valid payslip")
-          ? "Three distinct valid payslips are required before saving."
-          : message.includes("valid bank statement")
-            ? "A valid bank statement is required before saving."
-            : message.includes("failed or stale malware scan")
-              ? "A source document has a failed or stale malware scan and cannot be used."
-              : message.includes("current clean malware scans")
-                ? "All three payslips and the bank statement must have current clean malware scans before staff review can be saved."
-                : "The financial review could not be saved. Confirm the source documents and your admin MFA session.",
+        message.includes("Three distinct current payslip")
+          ? "Three distinct submitted payslip periods are required before saving."
+          : message.includes("bank statement is required")
+            ? "A submitted bank statement is required before saving."
+            : message.includes("current clean scans")
+              ? "All three payslips and the bank statement must have current clean malware scans before staff review can be saved."
+              : message.includes("Authorized MFA")
+                ? "Refresh your MFA-protected staff session and try again."
+                : "The financial review could not be saved. Confirm the current source documents and your staff MFA session.",
       );
     } finally {
       setBusy(false);
@@ -204,9 +210,15 @@ export default function AssistedFinancialReview({
             Verified figures feed the repayment calculator and remaining-income estimate.
           </p>
         </div>
-        <Badge variant={autoAssessment ? "default" : "outline"}>
-          {autoAssessment ? "Automated analysis current" : "Staff review available"}
-        </Badge>
+        <div className="flex items-center gap-2">
+          <Badge variant={autoAssessment ? "default" : "outline"}>
+            {autoAssessment ? "Automated analysis current" : "Staff review available"}
+          </Badge>
+          <Button type="button" size="sm" variant="outline" disabled={loading || busy} onClick={() => {
+            setLoading(true);
+            void refresh().catch(() => setError("Financial review could not be loaded. Refresh the page and try again.")).finally(() => setLoading(false));
+          }}>Refresh</Button>
+        </div>
       </div>
 
       {loading && (
@@ -259,8 +271,14 @@ export default function AssistedFinancialReview({
           <div className="grid grid-cols-2 md:grid-cols-4 gap-3 text-sm">
             <div><p className="text-muted-foreground">Gross salary</p><p className="font-semibold">{money(review.grossSalary)}</p></div>
             <div><p className="text-muted-foreground">Take-home pay</p><p className="font-semibold">{money(review.netSalary)}</p></div>
-            <div><p className="text-muted-foreground">Payroll deductions</p><p className="font-semibold">{money(review.payrollDeductions)}</p></div>
+            <div><p className="text-muted-foreground">Total payroll deductions</p><p className="font-semibold">{money(review.payrollDeductions)}</p></div>
+            <div><p className="text-muted-foreground">Payroll loan repayments</p><p className="font-semibold">{money(review.payrollMonthlyLoanRepayments)}</p></div>
             <div><p className="text-muted-foreground">External monthly repayments</p><p className="font-semibold">{money(review.externalMonthlyRepayments)}</p></div>
+            <div><p className="text-muted-foreground">Existing monthly debt service</p><p className="font-semibold">{money(review.existingDebtService)}</p></div>
+            <div><p className="text-muted-foreground">Existing DTI (gross income)</p><p className="font-semibold">{review.existingDtiPercent == null ? "Unknown" : String(review.existingDtiPercent) + "%"}</p></div>
+            <div><p className="text-muted-foreground">One-third net-pay limit</p><p className="font-semibold">{money(review.oneThirdNetLimit)}</p></div>
+            <div><p className="text-muted-foreground">Remaining one-third capacity</p><p className="font-semibold">{money(review.remainingOneThirdCapacity)}</p></div>
+            <div><p className="text-muted-foreground">Estimated disposable income</p><p className="font-semibold">{money(review.estimatedDisposableIncome)}</p></div>
             <div><p className="text-muted-foreground">Estimated living expenses</p><p className="font-semibold">{money(review.estimatedMonthlyExpenses)}</p></div>
           </div>
           <p className="text-xs text-muted-foreground">
@@ -281,7 +299,7 @@ export default function AssistedFinancialReview({
         <div>
           <h3 className="font-medium text-sm">Record staff-reviewed figures</h3>
           <p className="text-xs text-muted-foreground">
-            Enter the totals exactly as shown on the three valid payslips. Use the bank statement to identify external monthly loan repayments. All four source documents must have current clean malware scans. Blank bank figures remain unknown, not zero.
+            Reconcile the three submitted payslips with the bank statement. Separate monthly loan deductions on payroll from other deductions, identify external monthly repayments, assess living expenses and explain the figures in review notes. All four source documents need current clean malware scans.
           </p>
         </div>
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
@@ -298,29 +316,33 @@ export default function AssistedFinancialReview({
             <Input inputMode="decimal" type="number" min="0" step="0.01" value={payrollDeductions} onChange={(e) => setPayrollDeductions(e.target.value)} required />
           </label>
           <label className="text-sm space-y-1">
+            <span>Monthly payroll loan repayments (K)</span>
+            <Input inputMode="decimal" type="number" min="0" max={payrollDeductions || undefined} step="0.01" value={payrollLoanRepayments} onChange={(e) => setPayrollLoanRepayments(e.target.value)} required />
+          </label>
+          <label className="text-sm space-y-1">
             <span>External monthly loan repayments (K)</span>
-            <Input inputMode="decimal" type="number" min="0" step="0.01" value={externalRepayments} onChange={(e) => setExternalRepayments(e.target.value)} placeholder="Leave blank if unknown" />
+            <Input inputMode="decimal" type="number" min="0" step="0.01" value={externalRepayments} onChange={(e) => setExternalRepayments(e.target.value)} required />
           </label>
           <label className="text-sm space-y-1">
             <span>Estimated monthly living expenses (K)</span>
-            <Input inputMode="decimal" type="number" min="0" step="0.01" value={monthlyExpenses} onChange={(e) => setMonthlyExpenses(e.target.value)} placeholder="Optional" />
+            <Input inputMode="decimal" type="number" min="0" step="0.01" value={monthlyExpenses} onChange={(e) => setMonthlyExpenses(e.target.value)} required />
           </label>
         </div>
         <label className="block text-sm space-y-1">
-          <span>Review notes (optional)</span>
-          <Input value={notes} onChange={(e) => setNotes(e.target.value)} maxLength={1000} placeholder="Record discrepancies or items requiring follow-up" />
+          <span>Review notes (required, minimum 10 characters)</span>
+          <Input value={notes} onChange={(e) => setNotes(e.target.value)} minLength={10} maxLength={1000} required placeholder="Record how salary, deductions, external loans and living expenses were reconciled" />
         </label>
         <div className="flex flex-wrap items-center gap-3">
           <Button type="submit" disabled={busy || loading}>
             {busy ? "Saving review…" : "Save financial review"}
           </Button>
           <p className="text-xs text-muted-foreground">
-            Requires three valid payslips, one valid bank statement, current clean malware scans and an MFA-protected admin session.
+            Requires three submitted payslip periods, one submitted bank statement, current clean scans and an MFA-protected staff session.
           </p>
         </div>
       </form>
       <p className="text-xs text-muted-foreground">
-        Payroll deductions are already reflected in net take-home pay. The repayment calculator subtracts only separately identified external repayments, avoiding double-counting payroll deductions. This review is not a credit decision or lender consent.
+        Payroll loan repayments contribute to gross-income DTI. Net take-home already reflects payroll deductions, so the one-third capacity calculation subtracts separately identified external repayments only. This review is not a credit decision or lender consent.
       </p>
     </section>
   );

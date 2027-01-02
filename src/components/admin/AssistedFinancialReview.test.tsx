@@ -25,7 +25,9 @@ describe("AssistedFinancialReview", () => {
     }));
     render(<AssistedFinancialReview userId="borrower" onFinancialsChange={vi.fn()} />);
     expect(await screen.findByText(/awaiting document-security evidence/i)).toBeInTheDocument();
-    expect(screen.getByText(/Blank bank figures remain unknown/i)).toBeInTheDocument();
+    expect(screen.getByLabelText("Monthly payroll loan repayments (K)")).toBeRequired();
+    expect(screen.getByLabelText("External monthly loan repayments (K)")).toBeRequired();
+    expect(screen.getByLabelText("Estimated monthly living expenses (K)")).toBeRequired();
   });
 
   it("does not feed preliminary document figures into affordability calculations", async () => {
@@ -63,10 +65,16 @@ describe("AssistedFinancialReview", () => {
                 grossSalary: 10000,
                 netSalary: 7000,
                 payrollDeductions: 3000,
+                payrollMonthlyLoanRepayments: 1000,
+                existingDebtService: 1500,
+                existingDtiPercent: 15,
+                oneThirdNetLimit: 2333.33,
+                remainingOneThirdCapacity: 1833.33,
+                estimatedDisposableIncome: 5000,
                 externalMonthlyRepayments: 500,
-                estimatedMonthlyExpenses: null,
+                estimatedMonthlyExpenses: 1500,
                 sourceScanStatus: "clean",
-                reviewNotes: null,
+                reviewNotes: "Reconciled the three current payslips against the bank statement.",
                 reviewedAt: "2026-12-30T10:00:00Z",
               }}
             : { state: "not_reviewed" },
@@ -83,7 +91,10 @@ describe("AssistedFinancialReview", () => {
     fireEvent.change(await screen.findByLabelText("Gross monthly salary (K)"), { target: { value: "10000" } });
     fireEvent.change(screen.getByLabelText("Net take-home pay (K)"), { target: { value: "7000" } });
     fireEvent.change(screen.getByLabelText("Total payslip deductions (K)"), { target: { value: "3000" } });
+    fireEvent.change(screen.getByLabelText("Monthly payroll loan repayments (K)"), { target: { value: "1000" } });
     fireEvent.change(screen.getByLabelText("External monthly loan repayments (K)"), { target: { value: "500" } });
+    fireEvent.change(screen.getByLabelText("Estimated monthly living expenses (K)"), { target: { value: "1500" } });
+    fireEvent.change(screen.getByLabelText(/Review notes/), { target: { value: "Reconciled the three current payslips against the bank statement." } });
     fireEvent.click(screen.getByRole("button", { name: "Save financial review" }));
 
     await waitFor(() => expect(rpc).toHaveBeenCalledWith("save_assisted_financial_review", expect.objectContaining({
@@ -91,7 +102,10 @@ describe("AssistedFinancialReview", () => {
       _gross_salary: 10000,
       _net_salary: 7000,
       _payroll_deductions: 3000,
+      _payroll_monthly_loan_repayments: 1000,
       _external_monthly_repayments: 500,
+      _estimated_monthly_expenses: 1500,
+      _review_notes: "Reconciled the three current payslips against the bank statement.",
     })));
     await waitFor(() => expect(onFinancialsChange).toHaveBeenLastCalledWith({
       netSalary: 7000,
@@ -112,8 +126,12 @@ describe("AssistedFinancialReview", () => {
     fireEvent.change(await screen.findByLabelText("Gross monthly salary (K)"), { target: { value: "10000" } });
     fireEvent.change(screen.getByLabelText("Net take-home pay (K)"), { target: { value: "7000" } });
     fireEvent.change(screen.getByLabelText("Total payslip deductions (K)"), { target: { value: "2000" } });
+    fireEvent.change(screen.getByLabelText("Monthly payroll loan repayments (K)"), { target: { value: "1000" } });
+    fireEvent.change(screen.getByLabelText("External monthly loan repayments (K)"), { target: { value: "0" } });
+    fireEvent.change(screen.getByLabelText("Estimated monthly living expenses (K)"), { target: { value: "1500" } });
+    fireEvent.change(screen.getByLabelText(/Review notes/), { target: { value: "Reconciled against the three current payslips." } });
     fireEvent.click(screen.getByRole("button", { name: "Save financial review" }));
-    expect(await screen.findByRole("alert")).toHaveTextContent(/must equal net salary/i);
+    expect(await screen.findByRole("alert")).toHaveTextContent(/Enter reconciled salary figures/i);
     expect(rpc).not.toHaveBeenCalledWith("save_assisted_financial_review", expect.anything());
   });
 });

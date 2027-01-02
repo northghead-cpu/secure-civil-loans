@@ -1,5 +1,6 @@
 import FinancialAnalysisPreview from "@/components/admin/FinancialAnalysisPreview";
-import KycExceptionApproval from "@/components/admin/KycExceptionApproval";
+import AssistedFinancialReview from "@/components/admin/AssistedFinancialReview";
+import KycEvidenceReview from "@/components/admin/KycEvidenceReview";
 import AssistedKycIntake from "@/components/admin/AssistedKycIntake";
 import ManualBankStatementUpload from "@/components/admin/ManualBankStatementUpload";
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -40,6 +41,28 @@ type Document = {
   pay_period: string | null;
   rejection_reason: string | null;
   intake_source: string | null;
+};
+type KycFinalChecks = {
+  ready: boolean;
+  blockers: string[];
+  active_document_count: number;
+  active_payslip_count: number;
+  forensic_issuer_confirmations: number;
+  document_reviews_accepted: number;
+  financial_analysis_state: string;
+  financial_analysis_result: string;
+  financial_review_recorded: boolean;
+  processing_ready: boolean;
+};
+const finalCheckLabels: Record<string, string> = {
+  PROFILE_NOT_IN_REVIEW: "The submitted profile must remain in the compliance review queue.",
+  REQUIRED_KYC_DOCUMENTS_MISSING_OR_DUPLICATED: "Exactly seven current documents are required: NRC front and back, one bank statement, three distinct payslip periods and one introductory letter.",
+  MALWARE_SCAN_OR_EXTRACTION_NOT_CURRENT: "All active documents need current version-matched clean scans and saved extraction results.",
+  FINANCIAL_ANALYSIS_NOT_CURRENT: "Automatic financial analysis must finish for the current document generation.",
+  STAFF_FINANCIAL_REVIEW_REQUIRED: "A staff member must reconcile the three payslips and bank statement, record payroll and external debt, assess living expenses and save notes.",
+  STAFF_FINANCIAL_REVIEW_STALE: "The financial review is stale because a source document or version changed.",
+  SEVEN_DOCUMENT_REVIEWS_REQUIRED: "Compliance must inspect and accept all seven original documents against their current extracted fields.",
+  THREE_PAYSLIP_ISSUER_CONFIRMATIONS_REQUIRED: "The payroll issuer must independently confirm all three current payslips.",
 };
 type KycExtraction = {
   document_id: string;
@@ -88,6 +111,9 @@ export default function UsersKYC() {
   const [saving, setSaving] = useState(false);
   const [processingKyc, setProcessingKyc] = useState(false);
   const [processingAccepted, setProcessingAccepted] = useState(false);
+  const [finalChecks, setFinalChecks] = useState<KycFinalChecks | null>(null);
+  const [finalChecksLoading, setFinalChecksLoading] = useState(false);
+  const [finalChecksError, setFinalChecksError] = useState(false);
   const [payrollChecks, setPayrollChecks] = useState<Record<string, { busy: boolean; flags?: PayslipReviewFlag[]; confidence?: number | null; method?: string; extracted?: { name: string | null; employee: string | null; period: string | null; gross: number | null; deductions: number | null; net: number | null }; error?: string }>>({});
   const selectionGeneration = useRef(0);
   const checkPayslip = async (document: Document) => {
@@ -205,6 +231,50 @@ export default function UsersKYC() {
   }, [selected, documentRefreshVersion]);
 
   const selectedUserId = selected?.user_id;
+  const refreshFinalChecks = useCallback(async (userId: string) => {
+    setFinalChecksLoading(true);
+    setFinalChecksError(false);
+    try {
+      const response = await untypedDb.rpc("get_marketplace_kyc_final_checks", {
+        p_user_id: userId,
+      });
+      if (
+        response.error ||
+        !response.data ||
+        typeof (response.data as { ready?: unknown }).ready !== "boolean" ||
+        !Array.isArray((response.data as { blockers?: unknown }).blockers)
+      ) {
+        throw response.error ?? new Error("FINAL_CHECKS_UNAVAILABLE");
+      }
+      setFinalChecks(response.data as KycFinalChecks);
+    } catch {
+      setFinalChecks(null);
+      setFinalChecksError(true);
+    } finally {
+      setFinalChecksLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (!selectedUserId || !selected?.kyc_submitted_at || !canReviewKyc) {
+      setFinalChecks(null);
+      setFinalChecksLoading(false);
+      setFinalChecksError(false);
+      return;
+    }
+    void refreshFinalChecks(selectedUserId);
+  }, [
+    selectedUserId,
+    selected?.kyc_submitted_at,
+    selected?.kyc_status,
+    documents.length,
+    extractions.length,
+    extractionsLoading,
+    documentRefreshVersion,
+    canReviewKyc,
+    refreshFinalChecks,
+  ]);
+
   useEffect(() => {
     let active = true;
     if (!selectedUserId || !canViewExtractions) {
@@ -323,7 +393,7 @@ export default function UsersKYC() {
         {error ? "Unavailable" : counts.verified} · Returned:{" "}
         {error ? "Unavailable" : counts.rejected}
       </p>
-      {canPerformIntake && <AssistedKycIntake customers={profiles} onSaved={load} />}
+      {canPerformIntake && <AssistedKycIntake customers={profiles} onSaved={load} allowLegacyReassessment={hasRole("super_admin")} />}
       <Button variant="outline" disabled={loading} onClick={() => void load()}>
         Refresh
       </Button>
@@ -340,7 +410,7 @@ export default function UsersKYC() {
               .filter(
                 (p) =>
                   p.kyc_submitted_at ||
-                  ["PENDING", "IN_REVIEW", "REJECTED"].includes(
+                  ["PENDING", "IN_REVIEW", "REJECTED", "COMPLETED", "VERIFIED"].includes(
                     p.kyc_status || "",
                   ),
               )
@@ -396,6 +466,44 @@ export default function UsersKYC() {
                 />
               )}
               {canInspectDocuments && <FinancialAnalysisPreview key={selected.user_id} userId={selected.user_id} />}
+              {canInspectDocuments && selected.kyc_submitted_at && (
+                <AssistedFinancialReview
+                  key={selected.user_id + "-staff-financial-review"}
+                  userId={selected.user_id}
+                  onReviewSaved={() => refreshFinalChecks(selected.user_id)}
+                />
+              )}
+              {canReviewKyc && selected.kyc_submitted_at && (
+                <section className="rounded border p-3 space-y-2" aria-label="Final KYC approval checks" aria-live="polite">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <h3 className="font-semibold">Final KYC approval checks</h3>
+                    <Button type="button" size="sm" variant="outline" disabled={finalChecksLoading} onClick={() => void refreshFinalChecks(selected.user_id)}>
+                      Refresh approval checks
+                    </Button>
+                  </div>
+                  {finalChecksLoading ? (
+                    <p role="status" className="text-sm text-muted-foreground">Checking current document, financial and payslip evidence…</p>
+                  ) : finalChecksError || !finalChecks ? (
+                    <p role="alert" className="text-sm text-destructive">The approval gate could not be verified. KYC approval remains disabled.</p>
+                  ) : finalChecks.ready ? (
+                    <p className="text-sm font-medium">All required documents, scans, financial reconciliation and payroll issuer checks are current. Compliance may make the final KYC decision.</p>
+                  ) : (
+                    <>
+                      <p className="text-sm font-medium">Approval is blocked until every required check is complete.</p>
+                      <ul className="list-disc pl-5 space-y-1 text-sm">
+                        {finalChecks.blockers.map((blocker) => (
+                          <li key={blocker}>{finalCheckLabels[blocker] ?? blocker}</li>
+                        ))}
+                      </ul>
+                    </>
+                  )}
+                  {finalChecks && (
+                    <p className="text-xs text-muted-foreground">
+                      Financial job: {finalChecks.financial_analysis_state} / {finalChecks.financial_analysis_result}. Staff financial review: {finalChecks.financial_review_recorded ? "current" : "outstanding"}. Document reviews: {finalChecks.document_reviews_accepted}/7. Payslip issuer confirmations: {finalChecks.forensic_issuer_confirmations}/3.
+                    </p>
+                  )}
+                </section>
+              )}
               {documentsLoading ? (
                 <p>Loading evidence…</p>
               ) : documentError ? (
@@ -505,9 +613,25 @@ export default function UsersKYC() {
                           )}
                         </section>
                       )}
+                      {canReviewKyc && selected.kyc_submitted_at && (
+                        <KycEvidenceReview
+                          key={d.id + "-evidence-review"}
+                          documentId={d.id}
+                          documentType={d.document_type + (d.document_side ? "_" + d.document_side : "")}
+                          extractionStatus={extraction?.extraction_status ?? null}
+                          canRecordReview={canReviewKyc}
+                          onUpdated={() => refreshFinalChecks(selected.user_id)}
+                        />
+                      )}
                       {d.document_type === "PAYSLIP" && canInspectDocuments && (
                         <div className="mt-3 space-y-2">
-                          <PayslipForensics key={d.id} documentId={d.id} />
+                          <PayslipForensics
+                            key={d.id}
+                            documentId={d.id}
+                            userId={selected.user_id}
+                            canRecordIssuerReview={canReviewKyc}
+                            onUpdated={() => refreshFinalChecks(selected.user_id)}
+                          />
                           <Button size="sm" variant="outline" disabled={payrollChecks[d.id]?.busy} onClick={() => void checkPayslip(d)}>
                             {payrollChecks[d.id]?.busy ? "Checking payslip…" : "Run OCR / consistency analysis"}
                           </Button>
@@ -529,7 +653,6 @@ export default function UsersKYC() {
                   )}
                 </div>
               )}
-              {hasRole("super_admin") && selected.kyc_status === "IN_REVIEW" && !documentsLoading && !documentError && <KycExceptionApproval userId={selected.user_id} onSaved={async()=>{setSelected(null);await load();}} />}
               {canReviewKyc && selected.kyc_status === "IN_REVIEW" && (
                 <>
                   <label htmlFor="review-reason">
@@ -542,6 +665,11 @@ export default function UsersKYC() {
                     className="w-full border rounded p-2"
                     maxLength={2000}
                   />
+                  {!finalChecks?.ready && (
+                    <p className="text-sm text-muted-foreground">
+                      Verify KYC remains disabled until every final check above passes. Returning a submission for correction is still available.
+                    </p>
+                  )}
                   <div className="flex gap-3">
                     <Button
                       disabled={
@@ -549,6 +677,9 @@ export default function UsersKYC() {
                         documentsLoading ||
                         documentError ||
                         (canViewExtractions && (extractionsLoading || extractionError)) ||
+                        finalChecksLoading ||
+                        finalChecksError ||
+                        !finalChecks?.ready ||
                         !documents.length ||
                         ["COMPLETED", "VERIFIED"].includes(
                           selected.kyc_status || "",

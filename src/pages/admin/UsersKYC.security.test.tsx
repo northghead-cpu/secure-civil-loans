@@ -16,7 +16,15 @@ it("sends the displayed revision and discards the stale review after server reje
  mocks.rpc.mockImplementation((name:string) =>
    name === "get_marketplace_kyc_document_extractions"
      ? Promise.resolve({data:[],error:null})
-     : Promise.resolve({data:null,error:{message:"KYC submission changed; refresh the evidence before reviewing"}}),
+     : name === "get_marketplace_kyc_final_checks"
+       ? Promise.resolve({data:{ready:true,blockers:[],document_reviews_accepted:7,forensic_issuer_confirmations:3,financial_review_recorded:true,processing_ready:true},error:null})
+       : name === "get_marketplace_kyc_document_review"
+         ? Promise.resolve({data:{state:"not_reviewed"},error:null})
+         : name === "get_financial_analysis_preview"
+           ? Promise.resolve({data:{state:"pending",current:false},error:null})
+           : name === "get_assisted_financial_review"
+             ? Promise.resolve({data:{state:"not_reviewed"},error:null})
+             : Promise.resolve({data:null,error:{message:"KYC submission changed; refresh the evidence before reviewing"}}),
  );
  render(<UsersKYC/>);fireEvent.click(await screen.findByRole("button",{name:"Review evidence"}));
  const verify=await screen.findByRole("button",{name:"Verify KYC"});await waitFor(()=>expect(verify).toBeEnabled());fireEvent.click(verify);
@@ -38,7 +46,7 @@ it("allows compliance to queue borrower-scoped KYC processing without approving 
  await waitFor(()=>expect(mocks.invoke).toHaveBeenCalledWith("marketplace-kyc-processing-trigger",{body:{user_id:profile.user_id}}));
  await screen.findByText(/One-shot processing request accepted/);
  expect(screen.getByRole("button",{name:"Refresh extraction results"})).toBeInTheDocument();
- expect(screen.getByRole("button",{name:"Verify KYC"})).toBeEnabled();
+ expect(screen.getByRole("button",{name:"Verify KYC"})).toBeDisabled();
  expect(mocks.rpc.mock.calls.some(([name])=>name==="review_kyc_verification")).toBe(false);
 });
 it("allows re-running existing review-required extraction for an already-submitted completed profile",async()=>{
@@ -62,7 +70,7 @@ it("shows consistency warnings from authorized evidence without making a decisio
  render(<UsersKYC/>);fireEvent.click(await screen.findByRole("button",{name:"Review evidence"}));
  fireEvent.click(await screen.findByRole("button",{name:"Run OCR / consistency analysis"}));
  await screen.findByText("Gross earnings minus deductions does not match net pay.");
- expect(mocks.download).toHaveBeenCalledWith("pay-a");expect(mocks.rpc.mock.calls.every(([name]) => ["get_financial_analysis_preview", "get_payslip_forensics", "get_marketplace_kyc_document_extractions"].includes(name as string))).toBe(true);
+ expect(mocks.download).toHaveBeenCalledWith("pay-a");expect(mocks.rpc.mock.calls.every(([name]) => ["get_financial_analysis_preview", "get_assisted_financial_review", "get_payslip_forensics", "get_marketplace_kyc_document_extractions", "get_marketplace_kyc_final_checks", "get_marketplace_kyc_document_review"].includes(name as string))).toBe(true);
 });
 it("reports denied evidence access without calling OCR or approving KYC",async()=>{
  mocks.read.mockResolvedValueOnce([{user_id:"borrower",kyc_status:"IN_REVIEW",kyc_submitted_at:"2026-11-01",kyc_review_revision:"revision-a"}]).mockResolvedValueOnce([{id:"pay-a",document_type:"PAYSLIP",storage_path:"borrower/test.png",pay_period:"2026-10-01",validation_status:"PENDING"}]);
@@ -70,5 +78,5 @@ it("reports denied evidence access without calling OCR or approving KYC",async()
  render(<UsersKYC/>);fireEvent.click(await screen.findByRole("button",{name:"Review evidence"}));
  fireEvent.click(await screen.findByRole("button",{name:"Run OCR / consistency analysis"}));
  await screen.findByText("Document access is unavailable. Check your session or contact an administrator.");
- expect(mocks.parse).not.toHaveBeenCalled();expect(mocks.rpc.mock.calls.every(([name]) => ["get_financial_analysis_preview", "get_payslip_forensics", "get_marketplace_kyc_document_extractions"].includes(name as string))).toBe(true);
+ expect(mocks.parse).not.toHaveBeenCalled();expect(mocks.rpc.mock.calls.every(([name]) => ["get_financial_analysis_preview", "get_assisted_financial_review", "get_payslip_forensics", "get_marketplace_kyc_document_extractions", "get_marketplace_kyc_final_checks", "get_marketplace_kyc_document_review"].includes(name as string))).toBe(true);
 });

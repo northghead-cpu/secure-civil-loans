@@ -42,6 +42,70 @@ async function authenticated(req: Request): Promise<boolean> {
   return constantTimeHexEqual(digest, EXPECTED_TOKEN_SHA256);
 }
 
+
+async function readR2Document(source: Record<string, unknown>): Promise<Uint8Array> {
+  const gatewayUrl = Deno.env.get('MARKETPLACE_KYC_GATEWAY_URL') ?? '';
+  const serviceToken = Deno.env.get('MARKETPLACE_KYC_SERVICE_TOKEN') ?? '';
+  if (
+    serviceToken.length < 43 ||
+    serviceToken.length > 128 ||
+    !/^[A-Za-z0-9_-]+$/.test(serviceToken) ||
+    typeof source.document_id !== 'string' || !UUID.test(source.document_id) ||
+    typeof source.owner_id !== 'string' || !UUID.test(source.owner_id) ||
+    typeof source.path !== 'string' || !source.path.startsWith(source.owner_id + '/') ||
+    typeof source.version !== 'string' || source.version.length < 1 || source.version.length > 128 ||
+    typeof source.size !== 'number' || !Number.isInteger(source.size) || source.size < 1 || source.size > 5242880
+  ) throw new Error('R2_READ_CONFIGURATION_INVALID');
+
+  let target: URL;
+  try { target = new URL(gatewayUrl); } catch { throw new Error('R2_GATEWAY_URL_INVALID'); }
+  if (target.protocol !== 'https:' || target.pathname !== '/' || target.search || target.hash || target.username || target.password) {
+    throw new Error('R2_GATEWAY_URL_INVALID');
+  }
+
+  const response = await fetch(new URL('/marketplace/read', target), {
+    method: 'POST',
+    headers: {
+      Authorization: 'Bearer ' + serviceToken,
+      'Content-Type': 'application/json',
+      'Cache-Control': 'no-store',
+    },
+    body: JSON.stringify({
+      document_id: source.document_id,
+      owner_id: source.owner_id,
+      storage_path: source.path,
+      version: source.version,
+    }),
+    signal: AbortSignal.timeout(15000),
+    redirect: 'error',
+  });
+  if (!response.ok) throw new Error(response.status === 409 ? 'R2_SOURCE_CHANGED' : 'R2_SOURCE_UNAVAILABLE');
+
+  const contentLength = response.headers.get('content-length');
+  if (contentLength !== null && (!/^\d+$/.test(contentLength) || Number(contentLength) > 5242880)) {
+    throw new Error('R2_SOURCE_TOO_LARGE');
+  }
+  const version = response.headers.get('x-document-version');
+  const shaHeader = response.headers.get('x-document-sha256');
+  if (version !== source.version || !shaHeader || !SHA256.test(shaHeader)) {
+    throw new Error('R2_SOURCE_CHANGED');
+  }
+
+  const bytes = new Uint8Array(await response.arrayBuffer());
+  if (
+    bytes.byteLength < 1 || bytes.byteLength > 5242880 ||
+    (contentLength !== null && bytes.byteLength !== Number(contentLength)) ||
+    bytes.byteLength !== source.size
+  ) throw new Error('R2_SOURCE_SIZE_CHANGED');
+
+  const digest = await sha256Hex(bytes);
+  if (digest !== shaHeader || (typeof source.sha256 === 'string' && source.sha256 !== digest)) {
+    bytes.fill(0);
+    throw new Error('R2_SOURCE_INTEGRITY_FAILED');
+  }
+  return bytes;
+}
+
 async function readJsonBounded(req: Request): Promise<Record<string, unknown>> {
   if (!req.body) throw new Error('BODY_REQUIRED');
   const reader = req.body.getReader();
@@ -150,16 +214,32 @@ Deno.serve(async (req: Request) => {
       typeof source.version !== 'string' || source.version.length < 1 ||
       typeof source.document_id !== 'string' || !UUID.test(source.document_id) ||
       typeof source.owner_id !== 'string' || !UUID.test(source.owner_id) ||
-      source.provider !== 'supabase' || source.bucket !== 'kyc-documents'
+      !(
+        (source.provider === 'supabase' && source.bucket === 'kyc-documents') ||
+        (source.provider === 'cloudflare_r2' && source.bucket === 'riverbanc-marketplace-documents-primary')
+      )
     ) {
       return reply(409, { error: 'SOURCE_UNAVAILABLE' });
     }
 
-    const { data: blob, error: storageError } = await admin.storage.from('kyc-documents').download(source.path);
-    if (storageError || !blob || blob.size !== source.size) return reply(409, { error: 'SOURCE_UNAVAILABLE' });
-
-    const bytes = new Uint8Array(await blob.arrayBuffer());
-    if (bytes.byteLength !== source.size) return reply(409, { error: 'SOURCE_SIZE_CHANGED' });
+    let bytes: Uint8Array;
+    if (source.provider === 'supabase' && source.bucket === 'kyc-documents') {
+      const { data: blob, error: storageError } = await admin.storage.from('kyc-documents').download(source.path);
+      if (storageError || !blob || blob.size !== source.size) return reply(409, { error: 'SOURCE_UNAVAILABLE' });
+      bytes = new Uint8Array(await blob.arrayBuffer());
+      if (bytes.byteLength !== source.size) return reply(409, { error: 'SOURCE_SIZE_CHANGED' });
+    } else if (
+      source.provider === 'cloudflare_r2' &&
+      source.bucket === 'riverbanc-marketplace-documents-primary'
+    ) {
+      try {
+        bytes = await readR2Document(source);
+      } catch {
+        return reply(409, { error: 'R2_SOURCE_UNAVAILABLE' });
+      }
+    } else {
+      return reply(409, { error: 'SOURCE_UNAVAILABLE' });
+    }
     const digest = await sha256Hex(bytes);
 
     const { error: bindError } = await rpc('bind_hash', id, lease, { sha256: digest });

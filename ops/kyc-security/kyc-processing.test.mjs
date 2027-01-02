@@ -145,3 +145,22 @@ test("rejects any source outside the registered KYC bucket or owner path", async
   );
   assert.equal(f.calls.some((call) => call[0] === "read"), false);
 });
+
+
+test("treats an empty KYC page as a successful no-op so queued payslip forensics can be dispatched", async () => {
+  const f = fixture();
+  f.source.kycPage = async (_after, _before, userId) => {
+    assert.equal(userId, USER);
+    return [];
+  };
+  const result = await runKycProcessing({
+    ...f,
+    userId: USER,
+    now: () => NOW,
+    extract: async () => { throw Error("No document should be extracted"); },
+  });
+  assert.equal(result.selected, 0);
+  assert.equal(result.processed, 0);
+  assert.equal(result.failed, 0);
+  assert.equal(result.processing_complete, true);
+});

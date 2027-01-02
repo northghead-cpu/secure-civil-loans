@@ -38,9 +38,17 @@ const GranularConsentSection = () => {
     setValues((current) => ({ ...current, [key]: next }));
 
     try {
+      const patch = (() => {
+        switch (key) {
+          case "consent_marketing": return { consent_marketing: next };
+          case "consent_data_sharing_lenders": return { consent_data_sharing_lenders: next };
+          case "consent_crb_check": return { consent_crb_check: next };
+          case "consent_analytics": return { consent_analytics: next };
+        }
+      })();
       const { error } = await supabase
         .from("profiles")
-        .update({ [key]: next })
+        .update(patch)
         .eq("user_id", user.id);
 
       if (error) throw error;

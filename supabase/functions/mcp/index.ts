@@ -3,13 +3,13 @@
 // supabase function: mcp
 // Bundled from src/lib/mcp/index.ts by @lovable.dev/mcp-js.
 // src/lib/mcp/index.ts
-import { auth, defineMcp } from "npm:@lovable.dev/mcp-js@3.6.2";
+import { auth, defineMcp } from "npm:@lovable.dev/mcp-js@3.8.0";
 
 // src/lib/mcp/tools/get-my-kyc-status.ts
-import { defineTool } from "npm:@lovable.dev/mcp-js@3.6.2";
+import { defineTool } from "npm:@lovable.dev/mcp-js@3.8.0";
 
 // src/lib/mcp/supabase.ts
-import { createClient } from "npm:@supabase/supabase-js@2.97.0";
+import { createClient } from "npm:@supabase/supabase-js@2.121.0";
 function runtimeEnv(name) {
   const runtime = globalThis;
   return runtime.Deno?.env?.get?.(name) ?? runtime.process?.env?.[name];
@@ -84,7 +84,7 @@ var get_my_kyc_status_default = defineTool({
 });
 
 // src/lib/mcp/tools/list-my-loan-applications.ts
-import { defineTool as defineTool2 } from "npm:@lovable.dev/mcp-js@3.6.2";
+import { defineTool as defineTool2 } from "npm:@lovable.dev/mcp-js@3.8.0";
 import { z } from "npm:zod@4.6.6";
 var list_my_loan_applications_default = defineTool2({
   name: "list_my_loan_applications",
@@ -120,7 +120,7 @@ var list_my_loan_applications_default = defineTool2({
 });
 
 // src/lib/mcp/tools/list-lender-products.ts
-import { defineTool as defineTool3 } from "npm:@lovable.dev/mcp-js@3.6.2";
+import { defineTool as defineTool3 } from "npm:@lovable.dev/mcp-js@3.8.0";
 import { z as z2 } from "npm:zod@4.6.6";
 var list_lender_products_default = defineTool3({
   name: "list_lender_products",
@@ -156,7 +156,7 @@ var list_lender_products_default = defineTool3({
 });
 
 // src/lib/mcp/tools/check-affordability.ts
-import { defineTool as defineTool4 } from "npm:@lovable.dev/mcp-js@3.6.2";
+import { defineTool as defineTool4 } from "npm:@lovable.dev/mcp-js@3.8.0";
 import { z as z3 } from "npm:zod@4.6.6";
 var check_affordability_default = defineTool4({
   name: "check_affordability",
@@ -198,7 +198,7 @@ var check_affordability_default = defineTool4({
 });
 
 // src/lib/mcp/index.ts
-var projectRef = "amjbvphgwhtfcbbmmpzz";
+var projectRef = "zdpeaxkormwjrgllwalq";
 var mcp_default = defineMcp({
   name: "riverbanc-technology",
   title: "RIVERBANC TECHNOLOGY",
@@ -212,5 +212,5 @@ var mcp_default = defineMcp({
 });
 
 // lovable-mcp-supabase-entry.ts
-import { createSupabaseHandler } from "npm:@lovable.dev/mcp-js@3.6.2/stacks/supabase";
+import { createSupabaseHandler } from "npm:@lovable.dev/mcp-js@3.8.0/stacks/supabase";
 Deno.serve(createSupabaseHandler(mcp_default, { functionName: "mcp" }));
